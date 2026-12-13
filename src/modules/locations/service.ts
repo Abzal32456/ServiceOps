@@ -118,11 +118,19 @@ export async function updateLocation(
   );
 }
 
-/** Archiving an already archived location is a no-op. */
+/**
+ * Refused while the location still has active assets (ADR 0003: archive deliberately, no cascade).
+ * Counts rows in the `asset` table directly because the assets module depends on this one.
+ * Archiving an already archived location is a no-op.
+ */
 export async function archiveLocation(ctx: AuthContext, id: string): Promise<LocationView> {
   assertCan(ctx, "location:write");
   const existing = await findOwned(ctx, id);
   if (existing.archivedAt) return toView(existing);
+  const activeAssets = await db.asset.count({
+    where: { organizationId: ctx.organizationId, locationId: existing.id, archivedAt: null },
+  });
+  if (activeAssets > 0) throw new ConflictError("location_has_active_assets");
   return toView(
     await db.location.update({
       where: { id: existing.id, organizationId: ctx.organizationId },

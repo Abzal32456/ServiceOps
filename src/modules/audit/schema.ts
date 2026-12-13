@@ -1,0 +1,28 @@
+import { z } from "zod";
+
+// Extended together with the feature that writes the new kind of record (work orders arrive in slice 5).
+export const AUDIT_ENTITY_TYPES = ["asset"] as const;
+export const AUDIT_ACTIONS = ["create", "update", "archive", "restore"] as const;
+
+export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** A plain JSON-compatible snapshot of an entity's audited fields. */
+export type AuditSnapshot = { [key: string]: AuditSnapshotValue };
+export type AuditSnapshotValue = string | number | boolean | null | AuditSnapshotValue[] | AuditSnapshot;
+
+export const auditEntry = z.object({
+  entityType: z.enum(AUDIT_ENTITY_TYPES),
+  entityId: z.uuid(),
+  action: z.enum(AUDIT_ACTIONS),
+});
+
+export type AuditEntryInput = {
+  entityType: AuditEntityType;
+  entityId: string;
+  action: AuditAction;
+  /** State before the change; null when the entity did not exist (create). */
+  before: AuditSnapshot | null;
+  /** State after the change. */
+  after: AuditSnapshot | null;
+};

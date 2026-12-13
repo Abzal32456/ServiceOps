@@ -76,4 +76,5 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 | server-only | Build-time guard that stops server code (cookies, DB) from entering client bundles |
 | vitest | Test runner (chosen stack) |
 | tsx | Runs `prisma/seed.ts` with the `@/` alias and the generated client, which native Node TypeScript support cannot load |
+| qrcode | The only dependency added in slice 4: renders the asset QR code as a PNG data URL on the server (small, no browser APIs). It ships no types, so a 12-line declaration for the one function we call lives in `src/types/qrcode.d.ts` instead of adding `@types/qrcode`. |
 | eslint, eslint-config-next | Linting and the module-boundary rule |

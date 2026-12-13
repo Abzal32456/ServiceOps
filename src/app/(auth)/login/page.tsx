@@ -2,8 +2,15 @@ import Link from "next/link";
 import { EntityForm } from "@/components/forms/entity-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ru } from "@/i18n/ru";
+import { safeNextPath } from "@/platform/redirect";
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  // Where to go after signing in (e.g. the page behind a scanned QR code). Only in-app paths are accepted.
+  const next = safeNextPath((await searchParams)["next"]);
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
@@ -12,7 +19,7 @@ export default function LoginPage() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <EntityForm
-          redirectTo="/dashboard"
+          redirectTo={next}
           endpoint="/api/auth/login"
           submitLabel={ru.auth.loginSubmit}
           fields={[

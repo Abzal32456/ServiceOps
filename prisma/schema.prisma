@@ -9,6 +9,14 @@ datasource db {
   provider = "postgresql"
 }
 
+enum AssetCategory {
+  refrigeration
+  hvac
+  other
+
+  @@map("asset_category")
+}
+
 enum Role {
   admin
   dispatcher
@@ -30,6 +38,8 @@ model Organization {
   sessions  Session[]
   customers Customer[]
   locations Location[]
+  assets    Asset[]
+  auditLogs AuditLog[]
 
   @@map("organization")
 }
@@ -47,6 +57,7 @@ model User {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   sessions     Session[]
+  auditLogs    AuditLog[]
 
   @@index([organizationId, role])
   @@map("user")
@@ -103,7 +114,55 @@ model Location {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   customer     Customer     @relation(fields: [customerId], references: [id])
+  assets       Asset[]
 
   @@index([organizationId, customerId, name])
   @@map("location")
+}
+
+// A piece of serviced equipment at a location. Archived, never deleted.
+model Asset {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  locationId     String        @map("location_id") @db.Uuid
+  name           String
+  category       AssetCategory
+  manufacturer   String?
+  model          String?
+  // Not unique on purpose (serial numbers of different makers can collide); the UI only warns about duplicates.
+  serialNumber   String?       @map("serial_number")
+  installedAt    DateTime?     @map("installed_at") @db.Date
+  notes          String?
+  // Random 16 bytes, base64url. Set once at creation and never regenerated: it is printed on a sticker.
+  qrToken        String        @unique @map("qr_token")
+  archivedAt     DateTime?     @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+
+  @@index([organizationId, locationId, name])
+  @@index([organizationId, serialNumber])
+  @@map("asset")
+}
+
+// Append-only: written only by the audit module's record(), inside the transaction of the change it describes.
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  // Null for actions without a signed-in user (none yet; reserved for system actions).
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id") @db.Uuid
+  action         String
+  before         Json?
+  after          Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  actor        User?        @relation(fields: [actorUserId], references: [id])
+
+  @@index([organizationId, entityType, entityId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("audit_log")
 }

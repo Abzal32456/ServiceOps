@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, ru } from "@/i18n/ru";
 import { sendJson, type ApiError } from "@/lib/api";
@@ -13,7 +14,9 @@ import { sendJson, type ApiError } from "@/lib/api";
 export type FieldDef = {
   name: string;
   label: string;
-  type?: "text" | "email" | "tel" | "password" | "textarea";
+  type?: "text" | "email" | "tel" | "password" | "date" | "textarea" | "select";
+  /** For type "select". */
+  options?: { value: string; label: string }[];
   autoComplete?: string;
   hint?: string;
   defaultValue?: string | null;
@@ -85,6 +88,14 @@ export function EntityForm({
             <Label htmlFor={field.name}>{field.label}</Label>
             {field.type === "textarea" ? (
               <Textarea {...common} />
+            ) : field.type === "select" ? (
+              <NativeSelect {...common}>
+                {field.options?.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </NativeSelect>
             ) : (
               <Input {...common} type={field.type ?? "text"} autoComplete={field.autoComplete} />
             )}

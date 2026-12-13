@@ -1,9 +1,10 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { deleteSession, resolveSession } from "@/modules/auth";
 import type { AuthContext } from "./auth-context";
 import { UnauthorizedError } from "./errors";
+import { safeNextPath } from "./redirect";
 
 export const SESSION_COOKIE = "serviceops_session";
 
@@ -45,9 +46,15 @@ export async function requireAuthApi(): Promise<AuthContext> {
   return auth;
 }
 
-/** For pages and layouts: redirects to /login when not signed in. */
+/**
+ * For pages and layouts: when not signed in, redirects to /login and remembers where to come back to
+ * (/login?next=<path>, set by src/proxy.ts and validated by safeNextPath).
+ */
 export async function requireAuthPage(): Promise<AuthContext> {
   const auth = await getAuthContext();
-  if (!auth) redirect("/login");
+  if (!auth) {
+    const current = (await headers()).get("x-app-path");
+    redirect(current ? `/login?next=${encodeURIComponent(safeNextPath(current))}` : "/login");
+  }
   return auth;
 }
