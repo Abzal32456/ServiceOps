@@ -27,7 +27,16 @@ pnpm db:deploy
 pnpm dev
 ```
 
-Open http://localhost:3000 and register an organization.
+Open http://localhost:3000 and register an organization, or seed two demo organizations:
+
+```powershell
+pnpm db:seed
+```
+
+Seed passwords are never hardcoded. Set `SEED_PASSWORD` in `.env` (min 12 characters) to give every seed user that
+password, or leave it empty and the seed generates a random password per user and prints it **once** in the console.
+Re-running the seed leaves existing users and their passwords untouched. Demo logins:
+`admin@`, `dispatcher@`, `technician@` + `sever-klimat.test` or `altyn-holod.test`.
 
 ## Scripts
 
@@ -39,6 +48,7 @@ Open http://localhost:3000 and register an organization.
 | `pnpm test` | Vitest against the `serviceops_test` database (migrations are applied automatically) |
 | `pnpm db:migrate` | Create and apply a migration in development |
 | `pnpm db:deploy` | Apply existing migrations |
+| `pnpm db:seed` | Create two demo organizations with an admin, dispatcher and technician each (see below) |
 
 ## Architecture in one minute
 
@@ -58,10 +68,12 @@ Open http://localhost:3000 and register an organization.
 | next, react, react-dom | Web framework and UI runtime (chosen stack) |
 | typescript | Strict typing (project rule) |
 | tailwindcss, @tailwindcss/postcss, postcss | Styling (chosen stack) |
-| shadcn, @base-ui/react, class-variance-authority, cn, tw-animate-css, lucide-react | shadcn/ui components and their runtime helpers (chosen stack) |
+| shadcn, @base-ui/react, class-variance-authority, tw-animate-css, lucide-react | shadcn/ui components and their runtime helpers (chosen stack) |
+| clsx, tailwind-merge | `cn()` helper: conditional class names and resolving conflicting Tailwind classes (the standard shadcn utility) |
 | prisma, @prisma/client | ORM and migrations (chosen stack); CLI pinned to 7.10.1 to match the client |
 | @prisma/adapter-pg | Required by Prisma 7 to talk to PostgreSQL |
 | zod | Input/output schemas shared by services, routes and forms |
 | server-only | Build-time guard that stops server code (cookies, DB) from entering client bundles |
 | vitest | Test runner (chosen stack) |
+| tsx | Runs `prisma/seed.ts` with the `@/` alias and the generated client, which native Node TypeScript support cannot load |
 | eslint, eslint-config-next | Linting and the module-boundary rule |

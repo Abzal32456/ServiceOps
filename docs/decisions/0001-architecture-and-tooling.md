@@ -28,8 +28,12 @@ Solo developer, 15-20 hours a week, a working demo of one scenario. The long-ter
 - Prisma 7 requires a driver adapter, so `@prisma/adapter-pg` is a necessary dependency. It also does not load `.env`;
   `prisma.config.ts` uses Node's built-in `process.loadEnvFile()` instead of adding `dotenv`.
 - TypeScript is pinned to 5.x and ESLint to 9.x because `eslint-config-next` does not yet support TypeScript 7 / ESLint 10.
-- shadcn/ui's current template imports `cn` from the `cn` package (published by the shadcn-ui organization) instead of
-  `clsx` + `tailwind-merge`; kept as generated.
+- shadcn/ui's current template imports `cn` from the `cn` package (published by the shadcn-ui organization, 0.x,
+  claims to be a faster drop-in for `clsx` + `tailwind-merge`). Replaced after review with the standard
+  `src/lib/utils.ts` on `clsx` and `tailwind-merge`: two widely used libraries are a safer base than a pre-1.0 package
+  with no benefit that matters here.
+- `tsx` is a dev dependency used only by `pnpm db:seed`; Node's native TypeScript support cannot load the generated
+  Prisma client (extensionless imports) or the `@/` alias.
 - `next dev` writes an `AGENTS.md` into the repo; disabled via `agentRules: false` in `next.config.ts`.
 
 ## Known gaps (accepted for Phase 1)
