@@ -26,8 +26,10 @@ model Organization {
   woSeq     Int      @default(0) @map("wo_seq")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  users    User[]
-  sessions Session[]
+  users     User[]
+  sessions  Session[]
+  customers Customer[]
+  locations Location[]
 
   @@map("organization")
 }
@@ -64,4 +66,44 @@ model Session {
   @@index([userId])
   @@index([expiresAt])
   @@map("session")
+}
+
+// A customer company (e.g. a supermarket chain). Archived, never deleted: history must stay readable.
+model Customer {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  contactName    String?   @map("contact_name")
+  phone          String?
+  email          String?
+  notes          String?
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  locations    Location[]
+
+  // Name search is a substring ILIKE; fine at this size (pg_trgm only if it ever becomes slow).
+  @@index([organizationId, name])
+  @@map("customer")
+}
+
+// A service site of a customer (a store, a warehouse). Always belongs to a customer of the same organization.
+model Location {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  customerId     String    @map("customer_id") @db.Uuid
+  name           String
+  address        String
+  contactName    String?   @map("contact_name")
+  phone          String?
+  accessNotes    String?   @map("access_notes")
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  customer     Customer     @relation(fields: [customerId], references: [id])
+
+  @@index([organizationId, customerId, name])
+  @@map("location")
 }

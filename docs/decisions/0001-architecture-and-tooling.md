@@ -31,7 +31,8 @@ Solo developer, 15-20 hours a week, a working demo of one scenario. The long-ter
 - shadcn/ui's current template imports `cn` from the `cn` package (published by the shadcn-ui organization, 0.x,
   claims to be a faster drop-in for `clsx` + `tailwind-merge`). Replaced after review with the standard
   `src/lib/utils.ts` on `clsx` and `tailwind-merge`: two widely used libraries are a safer base than a pre-1.0 package
-  with no benefit that matters here.
+  with no benefit that matters here. The shadcn CLI re-adds `cn` and imports it whenever a component is added
+  (`shadcn add`); change the import to `@/lib/utils` and run `pnpm remove cn` afterwards.
 - `tsx` is a dev dependency used only by `pnpm db:seed`; Node's native TypeScript support cannot load the generated
   Prisma client (extensionless imports) or the `@/` alias.
 - `next dev` writes an `AGENTS.md` into the repo; disabled via `agentRules: false` in `next.config.ts`.

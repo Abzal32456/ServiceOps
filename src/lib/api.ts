@@ -1,11 +1,15 @@
 export type ApiError = { code: string; fields?: Record<string, string[]> };
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
-/** POSTs JSON to our own API and normalizes the response (client-side helper). */
-export async function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
+/** Sends JSON to our own API and normalizes the response (client-side helper). */
+export async function sendJson<T>(
+  method: "POST" | "PUT",
+  url: string,
+  body?: unknown,
+): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -21,4 +25,8 @@ export async function postJson<T>(url: string, body?: unknown): Promise<ApiResul
   } catch {
     return { ok: false, error: { code: "network" } };
   }
+}
+
+export function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
+  return sendJson<T>("POST", url, body);
 }

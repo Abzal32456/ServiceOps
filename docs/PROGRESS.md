@@ -9,8 +9,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | # | Slice | Est. h | Actual h | Cumulative est. h | Status |
 |---|---|---|---|---|---|
 | 1 | Skeleton + org sign-up + login/logout + sessions + RBAC core + PDF spike | 18 | | 18 | Accepted |
-| 2 | Users via seed (admin / dispatcher / technician in two demo organizations), no UI | 3 | | 21 | **Done, awaiting review** |
-| 3 | Customers + locations (CRUD, search, archive) | 10 | | 31 | |
+| 2 | Users via seed (admin / dispatcher / technician in two demo organizations), no UI | 3 | | 21 | Accepted |
+| 3 | Customers + locations (CRUD, search, archive) | 10 | | 31 | **Done, awaiting review** |
 | 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | |
 | 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | |
 | 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | |
@@ -132,3 +132,71 @@ Assumptions and deviations:
 
 Known gaps:
 - No user management UI or API yet (create, deactivate, reset password); users arrive only through the seed or sign-up.
+
+## Slice 3: customers and locations
+
+Goal: dispatchers and admins maintain customers and their service sites (locations); technicians can look them up.
+CRUD, search by name, server-side pagination, archiving. No bulk operations, import, arbitrary sorting or new dependencies.
+
+Done:
+- Prisma models `customer` and `location` (both with `organization_id`, `archived_at`), migration `customers_locations`.
+- `src/modules/customers` and `src/modules/locations`: Zod schemas first, then services taking `ctx` first and filtering by
+  `organizationId` in every query, then route handlers, then pages.
+- Permissions: `customer:read|write`, `location:read|write`. Admin and dispatcher read and write, technician only reads.
+- Search: case-insensitive substring on the name (Cyrillic works with the database's `en_US.utf8` collation), `%` and `_` match
+  literally. Pagination: 20 per page by default (max 100), fixed order by name then id. Junk in `?page=&status=` falls back to defaults.
+- Routes (mutations only; reads happen in Server Components through the services): `POST /api/customers`,
+  `PUT /api/customers/[id]`, `POST .../archive`, `POST .../restore`, and the same four for `/api/locations`.
+- Pages (Russian UI, checked at 375 px): `/customers` (search, Active/Archive tabs, pager), `/customers/new`, `/customers/[id]`
+  (details plus the customer's locations with their own search and pager), `/customers/[id]/edit`, `/locations/new?customerId=`,
+  `/locations/[id]`, `/locations/[id]/edit`. Phone numbers are `tel:` links. A "Clients" link was added to the app navigation.
+- One generic `EntityForm` now serves sign-up, login and both entity forms (the slice-1 `AuthForm` was removed), plus a small
+  `ActionButton` for archive/restore.
+
+**Decision: archiving a customer with active locations is refused (no cascade).** See ADR 0003.
+- Archiving a customer that still has active locations answers 409 `customer_has_active_locations`; the user archives the
+  locations first. Archived locations do not block it.
+- Restoring a customer does not restore its locations. Restoring a location whose customer is archived answers 409 `customer_archived`.
+- Creating a location under an archived customer answers 409 `customer_archived`. Archived records are read-only (409 `archived` on update).
+- Archive and restore are idempotent (the original `archived_at` is kept).
+
+**No audit log for customers and locations.** By plan, AuditLog covers only Asset and WorkOrder (including assignment), which
+arrive in slices 4 and 5. Customer/location changes are therefore not recorded anywhere yet.
+
+Verification run on 2026-12-13:
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`: clean. `pnpm test`: 102 tests across 10 files, all passing (52 new).
+- Manual against a throwaway copy of the data (the test database, seeded and then truncated; the development database was not touched):
+  HTTP checks with curl for validation (400), roles (technician 403), organizations (404 / `customer_not_found`), no session (401) and
+  missing Origin (403); in the browser at 375 px for the list, Cyrillic search, a 23-location customer with pagination (page 1 of 2),
+  inline validation error on the create form, the create-and-redirect flow and the archive refusal message; no horizontal overflow
+  on the list and detail pages. Technician pages checked through HTTP (no write buttons, `/customers/new` redirects, other
+  organization's ids give 404).
+
+Tests added (customers 24, locations 28):
+- Roles: admin and dispatcher write; technician reads and is forbidden (403) on create, update, archive and restore, for both entities.
+- Zod validation: required/too short/too long names with stable codes, invalid email and phone, trimming, lowercase email,
+  empty optional fields become null, non-object input, malformed `customerId`.
+- Search (Cyrillic, case, substring, trimming, literal `%` and `_`), pagination (totals, no overlap, empty page past the end,
+  junk and oversized `pageSize`, search plus paging), active/archived tabs.
+- **Tenant isolation for every public function** of both modules: list (also with search, archived tab and a foreign `customerId`
+  filter), get, create (an `organizationId` in the input is ignored), update, archive, restore. Foreign ids answer 404, change nothing.
+- **A location cannot be attached to another organization's customer:** `customerId` of org B from org A gives the same
+  `customer_not_found` as a nonexistent id, and nothing is stored. A location also cannot be moved to a different customer.
+- Archive policy: refusal with active locations (nothing changes), success after archiving them, other customers' and other
+  organizations' locations are not counted, no cascade on restore, restoring a location under an archived customer is refused.
+- Two bugs were found by these tests and fixed during the slice: Prisma's `contains` treated `%` and `_` as wildcards (now escaped
+  in `src/platform/search.ts`), and a test wrongly assumed an ordering that belongs to the database collation.
+
+Assumptions and deviations (hypotheses are to be verified via interviews):
+- Hypothesis: a location needs a postal address (required, 5-300 characters); phone formats are deliberately permissive.
+- Search covers the name only (not address, phone or contact); the location list is reached through a customer, there is no global
+  locations list because nothing needs it yet.
+- Customers have no list-level "number of locations" and locations cannot be moved between customers (no consumer yet).
+- Read endpoints (`GET /api/customers`, ...) were deliberately not built: the pages read through the services. They are a
+  one-file addition when the first non-page consumer appears.
+- Route handlers have no automated tests (they are thin adapters); they were verified by hand as listed above. The services behind them are fully tested.
+- The customers service counts rows in the `location` table directly (instead of importing the locations module, which
+  depends on customers). The check is not serializable against a concurrent "create location"; the invariant is re-checked on create and restore.
+- Running `shadcn add` re-adds the `cn` package and imports from it; after adding a component, replace the import with
+  `@/lib/utils` and remove the package (done again for `textarea`).
+- Archiving will have to be extended in slices 4 and 5: a location with assets or open work orders must not be archivable either.

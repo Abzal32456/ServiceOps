@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AuthForm } from "@/components/auth/auth-form";
+import { EntityForm } from "@/components/forms/entity-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ru } from "@/i18n/ru";
 
@@ -11,7 +11,8 @@ export default function SignupPage() {
         <CardDescription>{ru.auth.signupSubtitle}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <AuthForm
+        <EntityForm
+          redirectTo="/dashboard"
           endpoint="/api/auth/signup"
           submitLabel={ru.auth.signupSubmit}
           fields={[

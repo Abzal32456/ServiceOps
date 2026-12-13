@@ -1,9 +1,7 @@
 import { z } from "zod";
+import { text } from "@/platform/zod";
 
 // Messages are stable codes; the UI translates them (see src/i18n/ru.ts).
-// A missing or non-string value reports "required" instead of Zod's English default text.
-const text = () => z.string({ error: "required" });
-
 const email = text()
   .trim()
   .toLowerCase()

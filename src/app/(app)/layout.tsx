@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { ru } from "@/i18n/ru";
 import { getCurrentOrganization } from "@/modules/organizations";
@@ -16,6 +17,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
         <LogoutButton />
       </header>
+      <nav className="flex gap-4 border-b px-4 py-2 text-sm">
+        <Link href="/dashboard" className="underline-offset-4 hover:underline">
+          {ru.dashboard.title}
+        </Link>
+        <Link href="/customers" className="underline-offset-4 hover:underline">
+          {ru.customers.nav}
+        </Link>
+      </nav>
       <main className="mx-auto max-w-3xl p-4">{children}</main>
     </div>
   );

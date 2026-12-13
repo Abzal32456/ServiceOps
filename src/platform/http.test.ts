@@ -38,7 +38,7 @@ describe("apiRoute", () => {
       called = true;
       return new Response("ok");
     });
-    const res = await route(post("https://evil.test"));
+    const res = await route(post("https://evil.test"), undefined);
     expect(res.status).toBe(403);
     expect(called).toBe(false);
   });
@@ -47,7 +47,7 @@ describe("apiRoute", () => {
     const route = apiRoute(async () => {
       throw new ConflictError("email_taken", { email: ["email_taken"] });
     });
-    const res = await route(post("https://app.test"));
+    const res = await route(post("https://app.test"), undefined);
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: { code: "email_taken", fields: { email: ["email_taken"] } } });
   });
@@ -56,7 +56,7 @@ describe("apiRoute", () => {
     const route = apiRoute(async () => {
       throw new Error("db password is hunter2");
     });
-    const res = await route(post("https://app.test"));
+    const res = await route(post("https://app.test"), undefined);
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("hunter2");
   });

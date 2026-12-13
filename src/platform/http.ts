@@ -33,16 +33,16 @@ export function errorResponse(error: unknown): NextResponse {
   return NextResponse.json({ error: { code: "internal_error" } }, { status: 500 });
 }
 
-/** Wraps a route handler: CSRF check + uniform error mapping. */
-export function apiRoute(
-  handler: (request: Request) => Promise<Response>,
-): (request: Request) => Promise<Response> {
-  return async (request) => {
+/** Wraps a route handler: CSRF check + uniform error mapping. `C` is Next's route context (e.g. params). */
+export function apiRoute<C = unknown>(
+  handler: (request: Request, context: C) => Promise<Response>,
+): (request: Request, context: C) => Promise<Response> {
+  return async (request, context) => {
     try {
       if (!isSameOrigin(request.headers, request.method)) {
         return NextResponse.json({ error: { code: "bad_origin" } }, { status: 403 });
       }
-      return await handler(request);
+      return await handler(request, context);
     } catch (error) {
       return errorResponse(error);
     }
