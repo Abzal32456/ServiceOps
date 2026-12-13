@@ -1,0 +1,21 @@
+# Local Postgres only. The app itself runs on the host (pnpm dev).
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: serviceops
+      POSTGRES_PASSWORD: serviceops
+      POSTGRES_DB: serviceops
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serviceops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

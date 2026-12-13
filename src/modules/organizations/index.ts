@@ -1,0 +1,1 @@
+export { getCurrentOrganization } from "./service";
