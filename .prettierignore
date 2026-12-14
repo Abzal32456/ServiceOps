@@ -1,0 +1,15 @@
+# Generated or third-party
+node_modules
+.next
+out
+coverage
+src/generated
+pnpm-lock.yaml
+*.tsbuildinfo
+next-env.d.ts
+# Migrations are generated SQL
+prisma/migrations
+# Documents written by hand (tables and wording are not code): the plan and the project rules
+docs
+CLAUDE.md
+README.md
