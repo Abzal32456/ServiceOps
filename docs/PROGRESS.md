@@ -12,8 +12,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | 2 | Users via seed (admin / dispatcher / technician in two demo organizations), no UI | 3 | | 21 | Accepted |
 | 3 | Customers + locations (CRUD, search, archive) | 10 | | 31 | Accepted |
 | 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | Accepted (QR image included) |
-| 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | **Done, awaiting review** |
-| 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | |
+| 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | Accepted |
+| 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | **Done, awaiting review** |
 | 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | |
 | 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | |
 | -- | **Decision point:** live demo hosting (Fly/Railway + volume vs Cloudflare R2) | | | | |
@@ -372,7 +372,86 @@ Assumptions and gaps (hypotheses: verify via interviews):
   location or asset (a work order could be created just as the location is archived). The archive guards have the same window. Both are accepted
   at this scale; a row lock (`SELECT ... FOR SHARE`) in the creating transaction would close it.
 - The number is an integer shown as `WO-0001`; the `WO-` prefix is not configurable per organization.
-- An empty required field (title, reason) shows "Слишком короткое значение" rather than "Обязательное поле": the shared `requiredText` helper
-  reports `too_short` for an empty string. Same behaviour as in the earlier slices.
+- ~~An empty required field shows "too short".~~ Fixed at the start of slice 6 (see there).
 - The location picker on the new work order page searches active locations by name only (first 20); fine for demo data, to be revisited
   with real customers.
+
+## Slice 6: assignment and "My work orders"
+
+Before the slice (requested after the slice 5 review):
+- **Empty required field.** An empty (or whitespace-only) value now reports `required` ("Обязательное поле"); a short non-empty value keeps
+  `too_short`. Only the message code changed, the length rules are the same: `requiredText` in `src/platform/zod.ts` uses a small
+  `shortMessage()` helper, which the sign-up names, the email (`invalid_email` stays for a non-empty bad address) and the password
+  (`password_too_short` for a non-empty short one) use as well. No existing test needed a change; new tests: `zod.test.ts` (2) and
+  `auth/schema.test.ts` (1).
+- **Seed:** a second technician in each organization (`technician2@sever-klimat.test` Руслан Омаров, `technician2@altyn-holod.test` Динара Касымова),
+  idempotent like the rest. A new test seeds an organization as it was before (three users), runs the full seed and checks that exactly the
+  two new technicians are created and the existing users and their password hashes are untouched. Three seed tests and one users test
+  counted users by hand and were adjusted (6 -> 8 users, 4 -> 4+1 after growth).
+
+Goal: a dispatcher or admin assigns and reassigns a technician; a technician sees only their own work orders on a phone-sized page.
+No `scheduled_for`, comments or notifications (no consumer).
+
+Done:
+- Prisma: `work_order.assignee_id` (nullable, FK to `user`, index (organization_id, assignee_id, status)); migration `work_order_assignee`.
+- **Assign / reassign** (`assignWorkOrder`, `POST /api/work-orders/[id]/assign`): `new -> assigned` (action `assign`) and, in status
+  `assigned`, a change of technician (action `reassign`, status unchanged). New permission `work_order:assign` (admin, dispatcher).
+  Allowed statuses are `ASSIGNABLE_STATUSES` = new, assigned; anything else is 409 `invalid_status_transition`.
+- **Assignee rules:** must be an active technician of the same organization. Another organization's technician, an inactive user, a
+  non-technician (dispatcher, admin) and a nonexistent user all give the same 400 `assignee_not_found` (a malformed id is `invalid_id`).
+  The lookup lives in the users module (`getAssignableTechnician`, `listTechnicians`, both behind `work_order:assign`); the work order is
+  loaded first, so a foreign work order is a 404 before the assignee is examined.
+- **Same technician again:** returns the work order unchanged and writes no audit record.
+- **No silent overwrite:** assignment and cancellation are conditional updates (`WHERE status = read status AND assignee_id = read assignee`).
+  The loser gets 409: `work_order_changed` if the work order is still actionable but was changed by someone else, `invalid_status_transition`
+  / `already_cancelled` if it reached a terminal status. The cancellation's condition now includes the assignee too: found by the race test
+  (see below), otherwise a reassignment racing with a cancellation could succeed both and record a stale "before" in the audit log.
+- **Audit:** `assign` and `reassign` in the same transaction with before/after of status and `assigneeId` (the snapshot of every work order now
+  includes `assigneeId`; ids only, not names).
+- **Technician access** (permission `work_order:read_assigned`): `listMyWorkOrders` and `getWorkOrder` return only work orders assigned to the
+  caller (and of the caller's organization). Someone else's, an unassigned one, another organization's, a nonexistent and a malformed id are the
+  same 404. A technician has no full list, no filters, no asset history (the asset page hides it), cannot create, cancel or assign (403).
+- **My work orders** (`/my-work-orders`, also the technician's home: `/dashboard` redirects there): cards with number, status, priority, title,
+  customer and location, address, asset. Active work orders (new / assigned / in progress) first, then finished and cancelled ones, newest number
+  first inside each group, paged as one list. A work order cancelled after assignment stays in the list, struck through, with the line "Заявка
+  отменена. Выезжать не нужно."; its card shows a red notice and the cancel reason. A reassigned work order leaves the previous technician's list
+  at once (404 on its card) and appears for the new one.
+- **Dispatcher side:** the work order card shows address and assignee (or "Не назначен") and a "Назначить исполнителя" / "Сменить исполнителя"
+  form (select of active technicians); the list shows the assignee in each row. The view got `locationAddress` (the technician needs it to find
+  the site) and `assigneeName`.
+
+Verification run on 2026-12-14:
+- `tsc --noEmit`, `eslint .`, `pnpm build`: clean. `vitest run`: all passing, 204 -> 295 (slice 5) -> 337 tests now across 21 files.
+- By hand against a throwaway copy of the data (the test database, seeded, then truncated; the development database was not touched):
+  assign and reassign over HTTP, same-technician repeat, invalid assignees (400), technician and other organization (403 / 404), cancel then assign
+  (409), technician pages (home redirect, list order, cancelled notice, own card 200, someone else's / unassigned / missing 404, no write forms,
+  asset history hidden), reassignment visible in both lists immediately, assignee names in the dispatcher's list. In the browser at 375 px: the
+  technician's list and a cancelled card, the dispatcher's assign form (open, choose, submit, status and name updated); no horizontal overflow.
+
+Tests added (assignment 32, status rules +2, users +3 and one adjusted, seed +1, `zod`/`auth` message 3, Origin check +1; 295 -> 337):
+- Assignment: roles (technician forbidden, nothing written), new -> assigned, reassignment, same technician (no audit), refused in other statuses,
+  technician kept after cancel (audit `before` has the assignee), identical error for a foreign / inactive / non-technician / missing assignee,
+  malformed id, inactive technician and reactivation, foreign work order (404), isolation both ways.
+- **Races on a real Postgres:** a helper (`collide`) holds a row lock while two operations read the same state and queue on the lock, then releases it,
+  so the second one's WHERE clause meets the first one's committed result. Covered: assign vs cancel, reassign vs cancel, two dispatchers assigning
+  different technicians, two assigning the same technician (one writes, no duplicate audit). Exactly one wins, the loser is a 409, the final state
+  agrees with the audit trail. Twelve free (unforced) races check the same invariants.
+- Rollback: audit insert failing and the commit failing, for assign and reassign (no change, no audit, technician list unchanged).
+- Technician: only own work orders with two technicians in one organization; active before cancelled; paging across both groups; junk paging;
+  change of technician visible in both lists at once; indistinguishable 404s; cancelled stays visible with the reason; organization filter holds
+  even for corrupted data (a foreign work order pointing at this technician); technician has nothing else; admin and dispatcher keep the full view.
+- A flaky run of the reassign-vs-cancel race test exposed the stale-audit problem described above; after the fix it passed 13 consecutive runs.
+
+Assumptions and gaps (hypotheses: verify via interviews):
+- **Hypothesis: reassignment while `in_progress` is not allowed.** It is unreachable until slice 7 introduces starting work. Whether a dispatcher
+  must be able to hand over a job that has started (and what the first technician's partial work means) is to be verified via interviews; the
+  rule is one line in `ASSIGNABLE_STATUSES`.
+- Hypothesis: a technician should see the cancel reason of a work order called off after assignment (it may contain internal remarks; if so, show
+  only the fact of cancellation).
+- Hypothesis: a technician wants active jobs newest first; ordering by priority or planned time is not built (no planned date exists yet).
+- No unassign action (back to `new`), no assignment history view (only the audit table), no notification to the technician: no consumer yet.
+- A technician who is deactivated keeps their assigned work orders (and still sees them if they can log in); handling that is a user-management
+  question for later (there is no user management UI yet).
+- `work_order:assign` is a separate permission although admin and dispatcher have it together with `work_order:write`: it keeps the users module's
+  technician lookup independent of the broader write permission.
+- A technician can open the customer, location and asset pages linked from their card (they have read access to those); they show no work-order links.

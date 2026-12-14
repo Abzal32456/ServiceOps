@@ -25,7 +25,7 @@ export default async function WorkOrdersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const auth = await requireAuthPage();
-  if (!can(auth, "work_order:read")) redirect("/dashboard");
+  if (!can(auth, "work_order:read")) redirect(can(auth, "work_order:read_assigned") ? "/my-work-orders" : "/dashboard");
   const params = readWorkOrderListParams(await searchParams);
   const page = await listWorkOrders(auth, params);
 
@@ -128,6 +128,8 @@ export default async function WorkOrdersPage({
                 <span className="font-medium break-words">{order.title}</span>
                 <span className="text-muted-foreground text-sm break-words">
                   {[order.customerName, order.locationName, order.assetName].filter(Boolean).join(" · ")}
+                  {" · "}
+                  {order.assigneeName ?? ru.workOrders.unassigned}
                 </span>
               </Link>
             </li>

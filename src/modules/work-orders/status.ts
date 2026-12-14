@@ -31,3 +31,20 @@ export function canTransition(from: WorkOrderStatusValue, to: WorkOrderStatusVal
 export function assertTransition(from: WorkOrderStatusValue, to: WorkOrderStatusValue): void {
   if (!canTransition(from, to)) throw new ConflictError("invalid_status_transition");
 }
+
+/**
+ * Assignment is not a status of its own: the first assignment is the transition new -> assigned, and
+ * reassignment keeps the status `assigned` and only changes the technician. Reassigning a work order that is
+ * already in progress is deliberately not allowed (hypothesis, see PROGRESS; unreachable until slice 7 anyway).
+ */
+export const ASSIGNABLE_STATUSES = ["new", "assigned"] as const;
+
+export function canAssign(status: WorkOrderStatusValue): boolean {
+  return (ASSIGNABLE_STATUSES as readonly WorkOrderStatusValue[]).includes(status);
+}
+
+/** Throws 409 `invalid_status_transition` unless a technician can be given (or changed) in `status`. */
+export function assertCanAssign(status: WorkOrderStatusValue): void {
+  if (status === "new") return assertTransition("new", "assigned");
+  if (status !== "assigned") throw new ConflictError("invalid_status_transition");
+}

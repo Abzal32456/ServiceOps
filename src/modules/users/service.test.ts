@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
 import { ForbiddenError, NotFoundError } from "@/platform/errors";
 import { contextFor, seedDemoWorld } from "../../../tests/helpers";
-import { getUser, listUsers } from "./service";
+import { getAssignableTechnician, getUser, listTechnicians, listUsers } from "./service";
 
 let world: Awaited<ReturnType<typeof seedDemoWorld>>;
 
@@ -52,7 +52,7 @@ describe("listUsers: tenant isolation", () => {
     });
     const seen = (await listUsers(adminA)).map((u) => u.email);
     expect(seen).toContain("extra@sever-klimat.test");
-    expect(seen).toHaveLength(4);
+    expect(seen).toHaveLength(world.orgA.users.length + 1);
   });
 });
 
@@ -83,5 +83,49 @@ describe("users: permissions", () => {
       await expect(listUsers(ctx)).rejects.toBeInstanceOf(ForbiddenError);
       await expect(getUser(ctx, technicianA.id)).rejects.toBeInstanceOf(ForbiddenError);
     }
+  });
+});
+
+describe("technicians for assignment", () => {
+  const technicianEmails = (spec: { users: { role: string; email: string }[] }) =>
+    spec.users.filter((u) => u.role === "technician").map((u) => u.email);
+
+  it("lists only the active technicians of the caller's organization", async () => {
+    const dispatcherA = await contextFor(world.email(world.orgA, "dispatcher"));
+    const adminB = await contextFor(world.email(world.orgB, "admin"));
+    const [t1, t2] = technicianEmails(world.orgA);
+    expect((await listTechnicians(dispatcherA)).length).toBe(2);
+    await db.user.update({ where: { email: t2! }, data: { isActive: false } });
+    const seen = await listTechnicians(dispatcherA);
+    expect(seen.map((t) => t.id)).toEqual([(await db.user.findUniqueOrThrow({ where: { email: t1! } })).id]);
+    expect(Object.keys(seen[0]!).sort()).toEqual(["id", "name"]);
+    const seenByB = await listTechnicians(adminB);
+    expect(seenByB).toHaveLength(2);
+    const emailsB = await db.user.findMany({ where: { id: { in: seenByB.map((t) => t.id) } } });
+    expect(emailsB.every((u) => technicianEmails(world.orgB).includes(u.email))).toBe(true);
+  });
+
+  it("is forbidden to technicians", async () => {
+    const technicianA = await contextFor(world.email(world.orgA, "technician"));
+    await expect(listTechnicians(technicianA)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(getAssignableTechnician(technicianA, technicianA.userId)).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it("finds an assignable technician, and answers the same 404 for every other kind of user", async () => {
+    const adminA = await contextFor(world.email(world.orgA, "admin"));
+    const dispatcherA = await contextFor(world.email(world.orgA, "dispatcher"));
+    const [t1, t2] = technicianEmails(world.orgA);
+    const ok = await db.user.findUniqueOrThrow({ where: { email: t1! } });
+    await expect(getAssignableTechnician(adminA, ok.id)).resolves.toEqual({ id: ok.id, name: ok.name });
+
+    const inactive = await db.user.update({ where: { email: t2! }, data: { isActive: false } });
+    const foreign = await db.user.findUniqueOrThrow({ where: { email: technicianEmails(world.orgB)[0]! } });
+    const errors = await Promise.all(
+      [inactive.id, foreign.id, dispatcherA.userId, adminA.userId, "019a0000-0000-7000-8000-000000000000", "oops"].map((id) =>
+        getAssignableTechnician(adminA, id).catch((e: unknown) => e),
+      ),
+    );
+    for (const error of errors) expect(error).toBeInstanceOf(NotFoundError);
+    expect(new Set(errors.map((e) => JSON.stringify([(e as Error).message, (e as { code?: string }).code]))).size).toBe(1);
   });
 });

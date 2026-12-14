@@ -14,6 +14,7 @@ export const DEMO_ORGANIZATIONS: SeedOrganizationSpec[] = [
       { role: "admin", name: "Айгерим Нурланова", email: "admin@sever-klimat.test" },
       { role: "dispatcher", name: "Марат Сейтов", email: "dispatcher@sever-klimat.test" },
       { role: "technician", name: "Данияр Ахметов", email: "technician@sever-klimat.test" },
+      { role: "technician", name: "Руслан Омаров", email: "technician2@sever-klimat.test" },
     ],
   },
   {
@@ -22,6 +23,7 @@ export const DEMO_ORGANIZATIONS: SeedOrganizationSpec[] = [
       { role: "admin", name: "Ольга Ким", email: "admin@altyn-holod.test" },
       { role: "dispatcher", name: "Асель Жумабаева", email: "dispatcher@altyn-holod.test" },
       { role: "technician", name: "Ерлан Бекетов", email: "technician@altyn-holod.test" },
+      { role: "technician", name: "Динара Касымова", email: "technician2@altyn-holod.test" },
     ],
   },
 ];

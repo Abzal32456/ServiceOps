@@ -35,6 +35,18 @@ export const workOrderCancelInput = z.object({
   reason: requiredText(3, 1000),
 });
 
+/** The technician to assign. Existence, role and activity are checked by the service, not here. */
+export const workOrderAssignInput = z.object({
+  assigneeId: z.uuid("invalid_id"),
+});
+
+/** "My work orders": only paging; a technician has no filters. */
+export const myWorkOrdersQuery = z.object({
+  page: z.coerce.number().int().min(1).catch(1),
+  pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).catch(DEFAULT_PAGE_SIZE),
+});
+export type MyWorkOrdersQuery = z.input<typeof myWorkOrdersQuery>;
+
 const filterId = () => z.uuid("invalid_id").optional();
 
 /**
@@ -71,8 +83,11 @@ export type WorkOrderView = {
   customerName: string;
   locationId: string;
   locationName: string;
+  locationAddress: string;
   assetId: string | null;
   assetName: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
   cancelReason: string | null;
   cancelledAt: Date | null;
   createdAt: Date;

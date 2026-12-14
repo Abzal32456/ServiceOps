@@ -6,9 +6,17 @@ import { NotFoundError } from "./errors";
 /** A string field. A missing or non-string value reports "required" instead of Zod's English default. */
 export const text = () => z.string({ error: "required" });
 
+/**
+ * Message for a failed minimum length: an empty value is "required" (nothing was entered), a non-empty
+ * value that is too short keeps `tooShort`. Only the message differs; the length rule is the same.
+ */
+export const shortMessage = (tooShort = "too_short") => ({
+  error: (issue: { input?: unknown }) => (issue.input === "" ? "required" : tooShort),
+});
+
 /** Required, trimmed text with length bounds. */
 export const requiredText = (min: number, max: number) =>
-  text().trim().min(min, "too_short").max(max, "too_long");
+  text().trim().min(min, shortMessage()).max(max, "too_long");
 
 /** Optional text: missing, null and "" all become null, so forms can send empty inputs. */
 export const optionalText = (max: number) =>

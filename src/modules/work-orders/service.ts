@@ -4,20 +4,24 @@ import { db } from "@/platform/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
 import { parseWith } from "@/platform/http";
 import { toPage, type Page } from "@/platform/pagination";
-import { assertCan } from "@/platform/rbac";
+import { assertCan, can } from "@/platform/rbac";
 import { containsText } from "@/platform/search";
 import { parseId } from "@/platform/zod";
 import { getAsset } from "@/modules/assets";
 import { record, type AuditSnapshot } from "@/modules/audit";
 import { getLocation } from "@/modules/locations";
+import { getAssignableTechnician } from "@/modules/users";
 import {
+  myWorkOrdersQuery,
+  workOrderAssignInput,
   workOrderCancelInput,
   workOrderCreateInput,
   workOrderListQuery,
+  type MyWorkOrdersQuery,
   type WorkOrderListQuery,
   type WorkOrderView,
 } from "./schema";
-import { assertTransition } from "./status";
+import { assertCanAssign, assertTransition, canAssign, OPEN_STATUSES, TERMINAL_STATUSES } from "./status";
 
 const ROW_SELECT = {
   id: true,
@@ -28,11 +32,13 @@ const ROW_SELECT = {
   status: true,
   locationId: true,
   assetId: true,
+  assigneeId: true,
   cancelReason: true,
   cancelledAt: true,
   createdAt: true,
-  location: { select: { name: true, customerId: true, customer: { select: { name: true } } } },
+  location: { select: { name: true, address: true, customerId: true, customer: { select: { name: true } } } },
   asset: { select: { name: true } },
+  assignee: { select: { name: true } },
 } satisfies Prisma.WorkOrderSelect;
 
 type Row = Prisma.WorkOrderGetPayload<{ select: typeof ROW_SELECT }>;
@@ -43,14 +49,16 @@ export function formatWorkOrderNumber(seq: number): string {
 }
 
 function toView(row: Row): WorkOrderView {
-  const { location, asset, number, ...order } = row;
+  const { location, asset, assignee, number, ...order } = row;
   return {
     ...order,
     number: formatWorkOrderNumber(number),
     customerId: location.customerId,
     customerName: location.customer.name,
     locationName: location.name,
+    locationAddress: location.address,
     assetName: asset?.name ?? null,
+    assigneeName: assignee?.name ?? null,
   };
 }
 
@@ -64,6 +72,7 @@ function auditSnapshot(row: Row): AuditSnapshot {
     status: row.status,
     locationId: row.locationId,
     assetId: row.assetId,
+    assigneeId: row.assigneeId,
     cancelReason: row.cancelReason,
     cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
   };
@@ -77,6 +86,16 @@ async function findOwned(ctx: AuthContext, rawId: string): Promise<Row> {
   });
   if (!row) throw new NotFoundError();
   return row;
+}
+
+/**
+ * The work orders the caller may read: all of the organization for admin and dispatcher, only their own
+ * assigned ones for a technician. Anyone else gets Forbidden.
+ */
+function visibleWhere(ctx: AuthContext): Prisma.WorkOrderWhereInput {
+  if (can(ctx, "work_order:read")) return { organizationId: ctx.organizationId };
+  assertCan(ctx, "work_order:read_assigned");
+  return { organizationId: ctx.organizationId, assigneeId: ctx.userId };
 }
 
 // "WO-0042", "wo0042" or "42" find work order 42 (in addition to matching titles).
@@ -97,9 +116,7 @@ export async function listWorkOrders(
     ...(query.locationId ? { locationId: query.locationId } : {}),
     ...(query.assetId ? { assetId: query.assetId } : {}),
     ...(query.customerId ? { location: { customerId: query.customerId } } : {}),
-    ...(query.q
-      ? { OR: [{ title: containsText(query.q) }, ...(number ? [{ number: Number(number) }] : [])] }
-      : {}),
+    ...(query.q ? { OR: [{ title: containsText(query.q) }, ...(number ? [{ number: Number(number) }] : [])] } : {}),
   };
   const [rows, total] = await Promise.all([
     db.workOrder.findMany({
@@ -115,9 +132,53 @@ export async function listWorkOrders(
   return toPage(rows.map(toView), total, query.page, query.pageSize);
 }
 
-export async function getWorkOrder(ctx: AuthContext, id: string): Promise<WorkOrderView> {
-  assertCan(ctx, "work_order:read");
-  return toView(await findOwned(ctx, id));
+/**
+ * A work order the caller may read. For a technician that is only one assigned to them: anyone else's work
+ * order and a nonexistent id are the same NotFoundError.
+ */
+export async function getWorkOrder(ctx: AuthContext, rawId: string): Promise<WorkOrderView> {
+  const row = await db.workOrder.findFirst({
+    where: { ...visibleWhere(ctx), id: parseId(rawId) },
+    select: ROW_SELECT,
+  });
+  if (!row) throw new NotFoundError();
+  return toView(row);
+}
+
+/**
+ * "My work orders" for a technician: only those assigned to them, active ones (new/assigned/in progress) first,
+ * then finished and cancelled ones. A work order cancelled after assignment stays here, marked by its status, so
+ * the technician does not drive out for nothing. A reassigned work order leaves this list at once.
+ */
+export async function listMyWorkOrders(
+  ctx: AuthContext,
+  rawQuery: MyWorkOrdersQuery | Record<string, unknown> = {},
+): Promise<Page<WorkOrderView>> {
+  assertCan(ctx, "work_order:read_assigned");
+  const query = parseWith(myWorkOrdersQuery, rawQuery);
+  const mine = { organizationId: ctx.organizationId, assigneeId: ctx.userId };
+  const active = { ...mine, status: { in: [...OPEN_STATUSES] } };
+  const finished = { ...mine, status: { in: [...TERMINAL_STATUSES] } };
+
+  const [activeCount, finishedCount] = await Promise.all([
+    db.workOrder.count({ where: active }),
+    db.workOrder.count({ where: finished }),
+  ]);
+  // One ordered list "active, then finished" paged by arithmetic over the two groups.
+  const offset = (query.page - 1) * query.pageSize;
+  const activeTake = Math.max(0, Math.min(query.pageSize, activeCount - offset));
+  const finishedSkip = Math.max(0, offset - activeCount);
+  const finishedTake = Math.min(query.pageSize - activeTake, Math.max(0, finishedCount - finishedSkip));
+  const order = { orderBy: { number: "desc" } } as const;
+  const [activeRows, finishedRows] = await Promise.all([
+    activeTake > 0
+      ? db.workOrder.findMany({ where: active, select: ROW_SELECT, ...order, skip: offset, take: activeTake })
+      : [],
+    finishedTake > 0
+      ? db.workOrder.findMany({ where: finished, select: ROW_SELECT, ...order, skip: finishedSkip, take: finishedTake })
+      : [],
+  ]);
+  return toPage([...activeRows, ...finishedRows].map(toView), activeCount + finishedCount, query.page, query.pageSize);
 }
 
 /**
@@ -179,11 +240,14 @@ export async function createWorkOrder(ctx: AuthContext, rawInput: unknown): Prom
   return toView(row);
 }
 
-/** Why a work order in `status` cannot be cancelled: a repeated cancellation gets its own clear error. */
+/**
+ * Why a cancellation of a work order that is now in `status` did not go through: it is already cancelled, it is
+ * finished, or it is still cancellable but was changed by someone else after we read it (the caller retries).
+ */
 function cancelRefusal(status: Row["status"]): ConflictError {
   if (status === "cancelled") return new ConflictError("already_cancelled");
-  assertTransition(status, "cancelled"); // throws invalid_status_transition for a completed work order
-  return new ConflictError("invalid_status_transition");
+  if (TERMINAL_STATUSES.includes(status)) return new ConflictError("invalid_status_transition");
+  return new ConflictError("work_order_changed");
 }
 
 /**
@@ -196,11 +260,18 @@ export async function cancelWorkOrder(ctx: AuthContext, id: string, rawInput: un
   const { reason } = parseWith(workOrderCancelInput, rawInput);
   const existing = await findOwned(ctx, id);
   if (existing.status === "cancelled") throw cancelRefusal(existing.status);
-  assertTransition(existing.status, "cancelled");
+  assertTransition(existing.status, "cancelled"); // 409 invalid_status_transition for a completed one
 
   const row = await db.$transaction(async (tx) => {
     const { count } = await tx.workOrder.updateMany({
-      where: { id: existing.id, organizationId: ctx.organizationId, status: existing.status },
+      // Status and assignee are what the audit "before" snapshot was built from: if either changed meanwhile
+      // (e.g. a reassignment), this cancellation loses with a 409 instead of recording a stale "before".
+      where: {
+        id: existing.id,
+        organizationId: ctx.organizationId,
+        status: existing.status,
+        assigneeId: existing.assigneeId,
+      },
       data: { status: "cancelled", cancelReason: reason, cancelledAt: new Date() },
     });
     if (count === 0) {
@@ -218,6 +289,62 @@ export async function cancelWorkOrder(ctx: AuthContext, id: string, rawInput: un
       entityType: "work_order",
       entityId: existing.id,
       action: "cancel",
+      before: auditSnapshot(existing),
+      after: auditSnapshot(updated),
+    });
+    return updated;
+  });
+  return toView(row);
+}
+
+/**
+ * Assigns a technician (new -> assigned) or changes the technician (assigned -> assigned). The assignee must be
+ * an active technician of the caller's organization; another organization's user, an inactive user, a user who
+ * is not a technician and a missing user all give the same `assignee_not_found`. Assigning the technician who
+ * already has the work order changes nothing and writes no audit record.
+ *
+ * The change is a conditional update (WHERE status and assignee are what was read), so it cannot silently
+ * overwrite a concurrent cancellation or another assignment: the loser gets 409.
+ */
+export async function assignWorkOrder(ctx: AuthContext, id: string, rawInput: unknown): Promise<WorkOrderView> {
+  assertCan(ctx, "work_order:assign");
+  const { assigneeId } = parseWith(workOrderAssignInput, rawInput);
+  const existing = await findOwned(ctx, id);
+  const assignee = await getAssignableTechnician(ctx, assigneeId).catch((error: unknown) => {
+    if (error instanceof NotFoundError) throw new ValidationError({ assigneeId: ["assignee_not_found"] });
+    throw error;
+  });
+  assertCanAssign(existing.status);
+  if (existing.status === "assigned" && existing.assigneeId === assignee.id) return toView(existing);
+
+  const row = await db.$transaction(async (tx) => {
+    const { count } = await tx.workOrder.updateMany({
+      where: {
+        id: existing.id,
+        organizationId: ctx.organizationId,
+        status: existing.status,
+        assigneeId: existing.assigneeId,
+      },
+      data: { status: "assigned", assigneeId: assignee.id },
+    });
+    if (count === 0) {
+      const current = await tx.workOrder.findFirst({
+        where: { id: existing.id, organizationId: ctx.organizationId },
+        select: { status: true },
+      });
+      // Cancelled or otherwise no longer assignable, or assignable but changed by someone else meanwhile.
+      throw current && canAssign(current.status)
+        ? new ConflictError("work_order_changed")
+        : new ConflictError("invalid_status_transition");
+    }
+    const updated = await tx.workOrder.findFirstOrThrow({
+      where: { id: existing.id, organizationId: ctx.organizationId },
+      select: ROW_SELECT,
+    });
+    await record(tx, ctx, {
+      entityType: "work_order",
+      entityId: existing.id,
+      action: existing.status === "new" ? "assign" : "reassign",
       before: auditSnapshot(existing),
       after: auditSnapshot(updated),
     });

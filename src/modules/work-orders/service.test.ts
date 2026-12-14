@@ -67,11 +67,11 @@ describe("work order permissions", () => {
     await expect(make(adminA, locationA, "Шумит компрессор")).resolves.toBeTruthy();
   });
 
-  it("gives a technician no access to work orders in this slice, and changes nothing", async () => {
+  it("gives a technician no access to the full list, and no view of a work order that is not assigned to them", async () => {
     const created = await make(adminA, locationA, "Не холодит");
     const audits = await db.auditLog.count();
     await expect(listWorkOrders(technicianA)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(getWorkOrder(technicianA, created.id)).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(getWorkOrder(technicianA, created.id)).rejects.toBeInstanceOf(NotFoundError);
     await expect(make(technicianA, locationA, "Нельзя")).rejects.toBeInstanceOf(ForbiddenError);
     await expect(cancelWorkOrder(technicianA, created.id, { reason: "Нельзя" })).rejects.toBeInstanceOf(ForbiddenError);
     expect(await db.workOrder.count()).toBe(1);

@@ -41,7 +41,7 @@ pnpm db:seed
 Seed passwords are never hardcoded. Set `SEED_PASSWORD` in `.env` (min 12 characters) to give every seed user that
 password, or leave it empty and the seed generates a random password per user and prints it **once** in the console.
 Re-running the seed leaves existing users and their passwords untouched. Demo logins:
-`admin@`, `dispatcher@`, `technician@` + `sever-klimat.test` or `altyn-holod.test`.
+`admin@`, `dispatcher@`, `technician@`, `technician2@` + `sever-klimat.test` or `altyn-holod.test`.
 
 ## Scripts
 
@@ -53,7 +53,7 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 | `pnpm test` | Vitest against the `serviceops_test` database (migrations are applied automatically) |
 | `pnpm db:migrate` | Create and apply a migration in development |
 | `pnpm db:deploy` | Apply existing migrations |
-| `pnpm db:seed` | Create two demo organizations with an admin, dispatcher and technician each (see below) |
+| `pnpm db:seed` | Create two demo organizations with an admin, a dispatcher and two technicians each (see below) |
 
 ## Architecture in one minute
 

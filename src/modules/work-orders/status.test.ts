@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { WorkOrderStatus } from "@/generated/prisma/client";
 import { ConflictError } from "@/platform/errors";
 import {
+  assertCanAssign,
   assertTransition,
+  canAssign,
   canTransition,
   OPEN_STATUSES,
   TERMINAL_STATUSES,
@@ -72,5 +74,24 @@ describe("work order status machine", () => {
     for (const [i, from] of order.entries()) {
       for (const to of order.slice(0, i)) expect(canTransition(from, to)).toBe(false);
     }
+  });
+});
+
+describe("assignment rules", () => {
+  it("allows assigning in new (first assignment) and assigned (reassignment) only", () => {
+    for (const status of WORK_ORDER_STATUSES) {
+      const expected = status === "new" || status === "assigned";
+      expect(canAssign(status), status).toBe(expected);
+      if (expected) {
+        expect(() => assertCanAssign(status)).not.toThrow();
+      } else {
+        expect(() => assertCanAssign(status), status).toThrow(ConflictError);
+      }
+    }
+  });
+
+  it("first assignment is a transition the machine allows; reassigning in progress is not allowed", () => {
+    expect(canTransition("new", "assigned")).toBe(true);
+    expect(canAssign("in_progress")).toBe(false);
   });
 });

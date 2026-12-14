@@ -56,9 +56,10 @@ model User {
   isActive       Boolean  @default(true) @map("is_active")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  sessions     Session[]
-  auditLogs    AuditLog[]
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  sessions       Session[]
+  auditLogs      AuditLog[]
+  assignedOrders WorkOrder[]
 
   @@index([organizationId, role])
   @@map("user")
@@ -203,6 +204,9 @@ model WorkOrder {
   description    String?
   priority       WorkOrderPriority @default(normal)
   status         WorkOrderStatus   @default(new)
+  // The technician the work order is assigned to; set by assignment (status new -> assigned) and kept when the work
+  // order is cancelled later, so the technician still sees that the job was called off.
+  assigneeId     String?           @map("assignee_id") @db.Uuid
   cancelReason   String?           @map("cancel_reason")
   cancelledAt    DateTime?         @map("cancelled_at") @db.Timestamptz(3)
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -210,10 +214,12 @@ model WorkOrder {
   organization Organization @relation(fields: [organizationId], references: [id])
   location     Location     @relation(fields: [locationId], references: [id])
   asset        Asset?       @relation(fields: [assetId], references: [id])
+  assignee     User?        @relation(fields: [assigneeId], references: [id])
 
   @@unique([organizationId, number])
   @@index([organizationId, status, number])
   @@index([organizationId, locationId, status])
   @@index([organizationId, assetId, number])
+  @@index([organizationId, assigneeId, status])
   @@map("work_order")
 }

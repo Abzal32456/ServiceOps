@@ -25,6 +25,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/customers" className="underline-offset-4 hover:underline">
           {ru.customers.nav}
         </Link>
+        {can(auth, "work_order:read_assigned") ? (
+          <Link href="/my-work-orders" className="underline-offset-4 hover:underline">
+            {ru.workOrders.myNav}
+          </Link>
+        ) : null}
         {can(auth, "work_order:read") ? (
           <Link href="/work-orders" className="underline-offset-4 hover:underline">
             {ru.workOrders.nav}

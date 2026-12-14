@@ -1,18 +1,18 @@
 import { z } from "zod";
-import { text } from "@/platform/zod";
+import { requiredText, shortMessage, text } from "@/platform/zod";
 
 // Messages are stable codes; the UI translates them (see src/i18n/ru.ts).
 const email = text()
   .trim()
   .toLowerCase()
   .max(254, "too_long")
-  .pipe(z.email("invalid_email"));
+  .pipe(z.email({ error: (issue) => (issue.input === "" ? "required" : "invalid_email") }));
 
 export const signUpInput = z.object({
-  organizationName: text().trim().min(2, "too_short").max(100, "too_long"),
-  name: text().trim().min(2, "too_short").max(100, "too_long"),
+  organizationName: requiredText(2, 100),
+  name: requiredText(2, 100),
   email,
-  password: text().min(8, "password_too_short").max(128, "too_long"),
+  password: text().min(8, shortMessage("password_too_short")).max(128, "too_long"),
 });
 export type SignUpInput = z.input<typeof signUpInput>;
 

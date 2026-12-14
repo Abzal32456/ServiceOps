@@ -36,10 +36,10 @@ describe("createPasswordSource", () => {
 });
 
 describe("seedDemoData", () => {
-  it("creates two organizations, each with an admin, a dispatcher and a technician", async () => {
+  it("creates two organizations, each with an admin, a dispatcher and two technicians", async () => {
     const report = await seedDemoData(db, createPasswordSource(undefined));
 
-    expect(report).toHaveLength(6);
+    expect(report).toHaveLength(8);
     expect(report.every((row) => row.status === "created")).toBe(true);
     expect(await db.organization.count()).toBe(2);
 
@@ -48,7 +48,7 @@ describe("seedDemoData", () => {
         where: { organization: { name: spec.name } },
         orderBy: { role: "asc" },
       });
-      expect(users.map((u) => u.role)).toEqual(["admin", "dispatcher", "technician"]);
+      expect(users.map((u) => u.role)).toEqual(["admin", "dispatcher", "technician", "technician"]);
       expect(new Set(users.map((u) => u.organizationId)).size).toBe(1);
     }
   });
@@ -80,7 +80,7 @@ describe("seedDemoData", () => {
 
     expect(second.every((row) => row.status === "exists" && row.password === undefined)).toBe(true);
     expect(await db.organization.count()).toBe(2);
-    expect(await db.user.count()).toBe(6);
+    expect(await db.user.count()).toBe(8);
     expect(await db.user.findMany({ select: { email: true, passwordHash: true } })).toEqual(hashesBefore);
     // The old generated password still works: the second run did not rotate it.
     const row = first[0]!;
@@ -92,9 +92,30 @@ describe("seedDemoData", () => {
     await seedDemoData(db, createPasswordSource(undefined), [{ ...spec, users: [spec.users[0]!] }]);
     const report = await seedDemoData(db, createPasswordSource(undefined), [spec]);
 
-    expect(report.map((r) => r.status)).toEqual(["exists", "created", "created"]);
+    expect(report.map((r) => r.status)).toEqual(["exists", "created", "created", "created"]);
     expect(await db.organization.count()).toBe(1);
-    expect(await db.user.count()).toBe(3);
+    expect(await db.user.count()).toBe(4);
+  });
+
+  it("adds the second technician to an already seeded organization without touching existing users", async () => {
+    // A database seeded before the second technician existed: admin, dispatcher and one technician.
+    const old = DEMO_ORGANIZATIONS.map((spec) => ({ ...spec, users: spec.users.slice(0, 3) }));
+    await seedDemoData(db, createPasswordSource(undefined), old);
+    const hashesBefore = await db.user.findMany({ where: { email: { not: { contains: "technician2" } } }, select: { email: true, passwordHash: true } });
+
+    const report = await seedDemoData(db, createPasswordSource(undefined));
+
+    expect(report.filter((r) => r.status === "created").map((r) => r.email)).toEqual([
+      "technician2@sever-klimat.test",
+      "technician2@altyn-holod.test",
+    ]);
+    expect(await db.organization.count()).toBe(2);
+    expect(await db.user.findMany({ where: { email: { not: { contains: "technician2" } } }, select: { email: true, passwordHash: true } })).toEqual(hashesBefore);
+    for (const spec of DEMO_ORGANIZATIONS) {
+      const technicians = await db.user.findMany({ where: { organization: { name: spec.name }, role: "technician" } });
+      expect(technicians).toHaveLength(2);
+      expect(new Set(technicians.map((u) => u.organizationId)).size).toBe(1);
+    }
   });
 
   it("refuses to attach an existing email to a different organization", async () => {
