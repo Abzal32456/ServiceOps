@@ -78,6 +78,8 @@ export async function seedDemoData(
   db: PrismaClient,
   passwords: PasswordSource,
   specs: SeedOrganizationSpec[] = DEMO_ORGANIZATIONS,
+  // Injectable so that test suites that only need users to exist do not pay for scrypt on every test.
+  hash: (password: string) => Promise<string> = hashPassword,
 ): Promise<SeedReportRow[]> {
   const report: SeedReportRow[] = [];
 
@@ -114,7 +116,7 @@ export async function seedDemoData(
           email: user.email,
           name: user.name,
           role: user.role,
-          passwordHash: await hashPassword(password),
+          passwordHash: await hash(password),
         },
       });
       report.push({

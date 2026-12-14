@@ -19,6 +19,7 @@ export const PERMISSIONS = {
     "work_order:read",
     "work_order:write",
     "work_order:assign",
+    "report:manage",
   ],
   dispatcher: [
     "org:read",
@@ -31,9 +32,17 @@ export const PERMISSIONS = {
     "work_order:read",
     "work_order:write",
     "work_order:assign",
+    "report:manage",
   ],
-  // A technician reads only the work orders assigned to them; nothing else about work orders.
-  technician: ["org:read", "customer:read", "location:read", "asset:read", "work_order:read_assigned"],
+  // A technician reads and works only the work orders assigned to them (start, complete); no access to reports.
+  technician: [
+    "org:read",
+    "customer:read",
+    "location:read",
+    "asset:read",
+    "work_order:read_assigned",
+    "work_order:execute",
+  ],
 } as const satisfies Record<Role, readonly string[]>;
 
 export type Permission = (typeof PERMISSIONS)[Role][number];

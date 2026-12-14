@@ -2,11 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DetailList } from "@/components/detail-list";
 import { EntityForm } from "@/components/forms/entity-form";
+import { buttonVariants } from "@/components/ui/button";
+import { CopyLinkButton } from "@/components/work-orders/copy-link-button";
 import { PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
 import { ru } from "@/i18n/ru";
 import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { getCurrentOrganization } from "@/modules/organizations";
 import { canAssign, canTransition, getWorkOrder } from "@/modules/work-orders";
+import { listReports } from "@/modules/reports";
 import { listTechnicians } from "@/modules/users";
 import { orNotFound } from "@/platform/pages";
 import { can } from "@/platform/rbac";
@@ -23,6 +27,10 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const canAssignNow = can(auth, "work_order:assign") && canAssign(order.status);
   const technicians = canAssignNow ? await listTechnicians(auth) : [];
   const canCancel = can(auth, "work_order:write") && canTransition(order.status, "cancelled");
+  const canExecute = can(auth, "work_order:execute");
+  const reports = order.status === "completed" && can(auth, "report:manage") ? await listReports(auth, order.id) : null;
+  const activeReport = reports?.find((version) => version.revokedAt === null) ?? null;
+  const here = `/work-orders/${order.id}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -77,6 +85,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
             { label: ru.workOrders.address, value: order.locationAddress },
             { label: ru.workOrders.assignee, value: order.assigneeName ?? ru.workOrders.unassigned },
             { label: ru.workOrders.created, value: formatDateTime(order.createdAt, timezone) },
+            ...(order.startedAt
+              ? [{ label: ru.workOrders.startedAt, value: formatDateTime(order.startedAt, timezone) }]
+              : []),
+            ...(order.completedAt
+              ? [{ label: ru.workOrders.completedAt, value: formatDateTime(order.completedAt, timezone) }]
+              : []),
             {
               label: ru.workOrders.description,
               value: order.description && <span className="whitespace-pre-line">{order.description}</span>,
@@ -90,11 +104,114 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               {ru.workOrders.cancelledAt}
               {order.cancelledAt ? `: ${formatDateTime(order.cancelledAt, timezone)}` : ""}
             </p>
-            <p className="text-muted-foreground mt-1">{ru.workOrders.cancelReason}:</p>
-            <p className="break-words whitespace-pre-line">{order.cancelReason}</p>
+            {readsAll ? (
+              <>
+                <p className="text-muted-foreground mt-1">{ru.workOrders.cancelReason}:</p>
+                <p className="break-words whitespace-pre-line">{order.cancelReason}</p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+
+        {order.status === "completed" ? (
+          <div className="rounded-lg border p-3 text-sm">
+            <p className="text-muted-foreground">{ru.workOrders.summary}:</p>
+            <p className="break-words whitespace-pre-line">{order.completionSummary}</p>
           </div>
         ) : null}
       </section>
+
+      {canExecute && order.status === "assigned" ? (
+        <section className="flex flex-col gap-3 rounded-lg border p-3">
+          <h2 className="font-medium">{ru.workOrders.startAction}</h2>
+          <p className="text-muted-foreground text-sm">{ru.workOrders.startHint}</p>
+          <EntityForm
+            endpoint={`/api/work-orders/${order.id}/start`}
+            fields={[]}
+            submitLabel={ru.workOrders.startSubmit}
+            redirectTo={here}
+          />
+        </section>
+      ) : null}
+
+      {canExecute && order.status === "in_progress" ? (
+        <section className="flex flex-col gap-3 rounded-lg border p-3">
+          <h2 className="font-medium">{ru.workOrders.completeAction}</h2>
+          <p className="text-muted-foreground text-sm">{ru.workOrders.completeHint}</p>
+          <EntityForm
+            endpoint={`/api/work-orders/${order.id}/complete`}
+            fields={[{ name: "summary", label: ru.workOrders.summaryField, type: "textarea" }]}
+            submitLabel={ru.workOrders.completeSubmit}
+            redirectTo={here}
+          />
+        </section>
+      ) : null}
+
+      {reports ? (
+        <section className="flex flex-col gap-3 rounded-lg border p-3">
+          <h2 className="font-medium">{ru.report.panelTitle}</h2>
+          {activeReport?.url ? (
+            <>
+              <p className="text-sm">
+                {ru.report.active} · {ru.report.version(activeReport.version)}
+              </p>
+              <p className="text-muted-foreground text-sm break-all">{activeReport.url}</p>
+              <div className="flex flex-wrap gap-2">
+                <CopyLinkButton value={activeReport.url} />
+                <a
+                  className={cn(buttonVariants({ variant: "outline" }))}
+                  href={`mailto:?subject=${encodeURIComponent(ru.report.mailSubject(order.number))}&body=${encodeURIComponent(ru.report.mailBody(activeReport.url))}`}
+                >
+                  {ru.report.mail}
+                </a>
+              </div>
+            </>
+          ) : (
+            <p className="text-muted-foreground text-sm">{ru.report.noActive}</p>
+          )}
+          {activeReport ? (
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">{ru.report.revoke}</summary>
+              <div className="mt-3 flex flex-col gap-3">
+                <p className="text-muted-foreground text-sm">{ru.report.revokeHint}</p>
+                <EntityForm
+                  endpoint={`/api/work-orders/${order.id}/report/revoke`}
+                  fields={[]}
+                  submitLabel={ru.report.revokeSubmit}
+                  redirectTo={here}
+                />
+              </div>
+            </details>
+          ) : null}
+          <details className="rounded-lg border p-3">
+            <summary className="cursor-pointer text-sm font-medium">{ru.report.regenerate}</summary>
+            <div className="mt-3 flex flex-col gap-3">
+              <p className="text-muted-foreground text-sm">{ru.report.regenerateHint}</p>
+              <EntityForm
+                endpoint={`/api/work-orders/${order.id}/report/regenerate`}
+                fields={[]}
+                submitLabel={ru.report.regenerateSubmit}
+                redirectTo={here}
+              />
+            </div>
+          </details>
+          {reports.some((version) => version.revokedAt) ? (
+            <div className="text-muted-foreground text-sm">
+              <p>{ru.report.earlier}:</p>
+              <ul>
+                {reports
+                  .filter((version) => version.revokedAt)
+                  .map((version) => (
+                    <li key={version.id}>
+                      {ru.report.version(version.version)} · {ru.report.revoked}:{" "}
+                      {formatDateTime(version.revokedAt!, timezone)}
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       {canAssignNow ? (
         <details className="rounded-lg border p-3">

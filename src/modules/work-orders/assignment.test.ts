@@ -4,7 +4,7 @@ import { db } from "@/platform/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { createCustomer } from "@/modules/customers";
 import { createLocation } from "@/modules/locations";
-import { contextFor, dropFailureTriggers, installFailureTrigger, seedDemoWorld } from "../../../tests/helpers";
+import { collide, contextFor, dropFailureTriggers, installFailureTrigger, seedDemoWorld } from "../../../tests/helpers";
 import {
   assignWorkOrder,
   cancelWorkOrder,
@@ -267,39 +267,6 @@ describe("assignment audit", () => {
   });
 });
 
-/**
- * Forces two operations to reach their UPDATE at the same moment on a real Postgres: a transaction holds the
- * row lock while both operations read the same state and queue on the lock; releasing it lets them run one after
- * the other, so the second one's WHERE clause is evaluated against the committed result of the first.
- */
-async function collide<A, B>(id: string, first: () => Promise<A>, second: () => Promise<B>) {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => (release = resolve));
-  let locked!: () => void;
-  const lockTaken = new Promise<void>((resolve) => (locked = resolve));
-  const holder = db.$transaction(
-    async (tx) => {
-      await tx.$queryRaw`SELECT id FROM work_order WHERE id = ${id}::uuid FOR UPDATE`;
-      locked();
-      await held;
-    },
-    { timeout: 30_000 },
-  );
-  await lockTaken;
-  const results = Promise.allSettled([first(), second()]);
-  // Wait until both operations are blocked on the lock (their reads do not block).
-  for (let i = 0; i < 100; i++) {
-    const [row] = await db.$queryRaw<{ waiting: number }[]>`
-      SELECT count(*)::int AS waiting FROM pg_stat_activity
-      WHERE wait_event_type = 'Lock' AND datname = current_database()`;
-    if ((row?.waiting ?? 0) >= 2) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  release();
-  await holder;
-  return results;
-}
-
 describe("assignment and cancellation do not race (conditional update, loser gets 409)", () => {
   it("assign vs cancel on a new work order: exactly one wins, the other gets a 409, nothing is overwritten", async () => {
     const created = await make(adminA, "Не холодит");
@@ -423,7 +390,8 @@ describe("technician: my work orders", () => {
     const list = (await listMyWorkOrders(tech1)).items;
     expect(list.map((w) => w.number)).toEqual(["WO-0005", "WO-0003", "WO-0001", "WO-0004", "WO-0002"]);
     expect(list.map((w) => w.status)).toEqual(["assigned", "assigned", "assigned", "cancelled", "cancelled"]);
-    expect(list[3]).toMatchObject({ cancelReason: "Дубликат", assigneeId: tech1.userId });
+    // The technician learns of the cancellation, not its (internal) reason.
+    expect(list[3]).toMatchObject({ status: "cancelled", cancelReason: null, assigneeId: tech1.userId });
   });
 
   it("pages through the active and the finished group as one list", async () => {
@@ -494,13 +462,13 @@ describe("technician: my work orders", () => {
     );
   });
 
-  it("keeps a cancelled work order openable for its technician, marked as cancelled with the reason", async () => {
+  it("keeps a cancelled work order openable for its technician, marked as cancelled (without the reason)", async () => {
     const created = await make(adminA, "Не холодит");
     await assign(adminA, created.id, tech1);
     await cancelWorkOrder(adminA, created.id, { reason: "Клиент отказался" });
     await expect(getWorkOrder(tech1, created.id)).resolves.toMatchObject({
       status: "cancelled",
-      cancelReason: "Клиент отказался",
+      cancelReason: null,
     });
     expect(await numbersOf(tech1)).toEqual([created.number]);
   });

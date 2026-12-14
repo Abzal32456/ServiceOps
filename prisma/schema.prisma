@@ -41,6 +41,7 @@ model Organization {
   assets     Asset[]
   auditLogs  AuditLog[]
   workOrders WorkOrder[]
+  reports    Report[]
 
   @@map("organization")
 }
@@ -193,28 +194,34 @@ enum WorkOrderPriority {
 }
 
 model WorkOrder {
-  id             String            @id @default(uuid(7)) @db.Uuid
-  organizationId String            @map("organization_id") @db.Uuid
+  id                String            @id @default(uuid(7)) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
   // Per-organization sequence number, shown as WO-0001. Taken from organization.wo_seq inside the creating transaction.
-  number         Int
-  locationId     String            @map("location_id") @db.Uuid
+  number            Int
+  locationId        String            @map("location_id") @db.Uuid
   // Optional; when set, the asset belongs to the same location (checked by the service).
-  assetId        String?           @map("asset_id") @db.Uuid
-  title          String
-  description    String?
-  priority       WorkOrderPriority @default(normal)
-  status         WorkOrderStatus   @default(new)
+  assetId           String?           @map("asset_id") @db.Uuid
+  title             String
+  description       String?
+  priority          WorkOrderPriority @default(normal)
+  status            WorkOrderStatus   @default(new)
   // The technician the work order is assigned to; set by assignment (status new -> assigned) and kept when the work
   // order is cancelled later, so the technician still sees that the job was called off.
-  assigneeId     String?           @map("assignee_id") @db.Uuid
-  cancelReason   String?           @map("cancel_reason")
-  cancelledAt    DateTime?         @map("cancelled_at") @db.Timestamptz(3)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  assigneeId        String?           @map("assignee_id") @db.Uuid
+  cancelReason      String?           @map("cancel_reason")
+  cancelledAt       DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  // Set when the assigned technician starts work (assigned -> in_progress) and when they complete it.
+  startedAt         DateTime?         @map("started_at") @db.Timestamptz(3)
+  completedAt       DateTime?         @map("completed_at") @db.Timestamptz(3)
+  // The technician's account of the work done; mandatory for completion, shown in the customer report.
+  completionSummary String?           @map("completion_summary")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
   organization Organization @relation(fields: [organizationId], references: [id])
   location     Location     @relation(fields: [locationId], references: [id])
   asset        Asset?       @relation(fields: [assetId], references: [id])
   assignee     User?        @relation(fields: [assigneeId], references: [id])
+  reports      Report[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status, number])
@@ -222,4 +229,27 @@ model WorkOrder {
   @@index([organizationId, assetId, number])
   @@index([organizationId, assigneeId, status])
   @@map("work_order")
+}
+
+// One version of the customer-facing report of a completed work order. `snapshot` is frozen when the version is
+// created (see the reports module), `publicToken` is the only credential of the public page /r/[token].
+// A work order has at most one active (not revoked) version: regenerating revokes the previous one.
+// There is no storage_key yet: nothing is stored as a file until the PDF slice, which adds the column then.
+model Report {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  workOrderId    String    @map("work_order_id") @db.Uuid
+  version        Int
+  // 32 random bytes, base64url (43 characters).
+  publicToken    String    @unique @map("public_token")
+  snapshot       Json
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  workOrder    WorkOrder    @relation(fields: [workOrderId], references: [id])
+
+  @@unique([workOrderId, version])
+  @@index([organizationId, workOrderId])
+  @@map("report")
 }

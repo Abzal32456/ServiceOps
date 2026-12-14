@@ -2,7 +2,20 @@ import { z } from "zod";
 
 // Extended together with the feature that writes the new kind of record.
 export const AUDIT_ENTITY_TYPES = ["asset", "work_order"] as const;
-export const AUDIT_ACTIONS = ["create", "update", "archive", "restore", "cancel", "assign", "reassign"] as const;
+export const AUDIT_ACTIONS = [
+  "create",
+  "update",
+  "archive",
+  "restore",
+  "cancel",
+  "assign",
+  "reassign",
+  "start",
+  "complete",
+  "report_generate",
+  "report_revoke",
+  "report_regenerate",
+] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

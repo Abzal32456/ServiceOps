@@ -10,11 +10,13 @@ import { parseId } from "@/platform/zod";
 import { getAsset } from "@/modules/assets";
 import { record, type AuditSnapshot } from "@/modules/audit";
 import { getLocation } from "@/modules/locations";
+import { createReportVersion } from "@/modules/reports";
 import { getAssignableTechnician } from "@/modules/users";
 import {
   myWorkOrdersQuery,
   workOrderAssignInput,
   workOrderCancelInput,
+  workOrderCompleteInput,
   workOrderCreateInput,
   workOrderListQuery,
   type MyWorkOrdersQuery,
@@ -35,6 +37,9 @@ const ROW_SELECT = {
   assigneeId: true,
   cancelReason: true,
   cancelledAt: true,
+  startedAt: true,
+  completedAt: true,
+  completionSummary: true,
   createdAt: true,
   location: { select: { name: true, address: true, customerId: true, customer: { select: { name: true } } } },
   asset: { select: { name: true } },
@@ -48,10 +53,12 @@ export function formatWorkOrderNumber(seq: number): string {
   return `WO-${String(seq).padStart(4, "0")}`;
 }
 
-function toView(row: Row): WorkOrderView {
+/** `forTechnician`: a technician learns that a work order was cancelled, never the (internal) reason. */
+function toView(row: Row, forTechnician = false): WorkOrderView {
   const { location, asset, assignee, number, ...order } = row;
   return {
     ...order,
+    cancelReason: forTechnician ? null : order.cancelReason,
     number: formatWorkOrderNumber(number),
     customerId: location.customerId,
     customerName: location.customer.name,
@@ -75,6 +82,9 @@ function auditSnapshot(row: Row): AuditSnapshot {
     assigneeId: row.assigneeId,
     cancelReason: row.cancelReason,
     cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    completionSummary: row.completionSummary,
   };
 }
 
@@ -129,7 +139,12 @@ export async function listWorkOrders(
     }),
     db.workOrder.count({ where }),
   ]);
-  return toPage(rows.map(toView), total, query.page, query.pageSize);
+  return toPage(
+    rows.map((row) => toView(row)),
+    total,
+    query.page,
+    query.pageSize,
+  );
 }
 
 /**
@@ -142,7 +157,7 @@ export async function getWorkOrder(ctx: AuthContext, rawId: string): Promise<Wor
     select: ROW_SELECT,
   });
   if (!row) throw new NotFoundError();
-  return toView(row);
+  return toView(row, !can(ctx, "work_order:read"));
 }
 
 /**
@@ -178,7 +193,8 @@ export async function listMyWorkOrders(
       ? db.workOrder.findMany({ where: finished, select: ROW_SELECT, ...order, skip: finishedSkip, take: finishedTake })
       : [],
   ]);
-  return toPage([...activeRows, ...finishedRows].map(toView), activeCount + finishedCount, query.page, query.pageSize);
+  const rows = [...activeRows, ...finishedRows].map((row) => toView(row, true));
+  return toPage(rows, activeCount + finishedCount, query.page, query.pageSize);
 }
 
 /**
@@ -351,4 +367,104 @@ export async function assignWorkOrder(ctx: AuthContext, id: string, rawInput: un
     return updated;
   });
   return toView(row);
+}
+
+/** The work order assigned to the caller (a technician); anyone else's, an unassigned one and a missing id are the same 404. */
+async function findAssignedToCaller(ctx: AuthContext, rawId: string): Promise<Row> {
+  const row = await db.workOrder.findFirst({
+    where: { id: parseId(rawId), organizationId: ctx.organizationId, assigneeId: ctx.userId },
+    select: ROW_SELECT,
+  });
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/**
+ * Why a start or completion that was based on `existing` did not go through. The work order is still the
+ * caller's but in another status (cancelled, completed, started by a double tap): `invalid_status_transition`.
+ * It is no longer the caller's (reassigned meanwhile): `work_order_changed`.
+ */
+function executionRefusal(current: { status: Row["status"]; assigneeId: string | null } | null, ctx: AuthContext) {
+  return current && current.assigneeId === ctx.userId
+    ? new ConflictError("invalid_status_transition")
+    : new ConflictError("work_order_changed");
+}
+
+/**
+ * The assigned technician starts work: assigned -> in_progress, with the start time. Only the technician the work
+ * order is assigned to can do it (another technician, even of the same organization, gets a 404). The change is a
+ * conditional update on status and assignee, so it cannot overwrite a concurrent cancellation or reassignment.
+ */
+export async function startWorkOrder(ctx: AuthContext, id: string): Promise<WorkOrderView> {
+  assertCan(ctx, "work_order:execute");
+  const existing = await findAssignedToCaller(ctx, id);
+  assertTransition(existing.status, "in_progress");
+
+  const row = await db.$transaction(async (tx) => {
+    const { count } = await tx.workOrder.updateMany({
+      where: { id: existing.id, organizationId: ctx.organizationId, status: "assigned", assigneeId: ctx.userId },
+      data: { status: "in_progress", startedAt: new Date() },
+    });
+    if (count === 0) {
+      const current = await tx.workOrder.findFirst({
+        where: { id: existing.id, organizationId: ctx.organizationId },
+        select: { status: true, assigneeId: true },
+      });
+      throw executionRefusal(current, ctx);
+    }
+    const updated = await tx.workOrder.findFirstOrThrow({
+      where: { id: existing.id, organizationId: ctx.organizationId },
+      select: ROW_SELECT,
+    });
+    await record(tx, ctx, {
+      entityType: "work_order",
+      entityId: existing.id,
+      action: "start",
+      before: auditSnapshot(existing),
+      after: auditSnapshot(updated),
+    });
+    return updated;
+  });
+  return toView(row, true);
+}
+
+/**
+ * The assigned technician completes the work: in_progress -> completed with a mandatory summary. In the same
+ * transaction the first version of the customer report is created (a snapshot of the facts at this moment), so a
+ * completed work order always has a report. `completed` is terminal: nothing changes the work order afterwards.
+ * Conditional update on status and assignee; the loser of a race (a cancellation, a double tap) gets a 409.
+ */
+export async function completeWorkOrder(ctx: AuthContext, id: string, rawInput: unknown): Promise<WorkOrderView> {
+  assertCan(ctx, "work_order:execute");
+  const { summary } = parseWith(workOrderCompleteInput, rawInput);
+  const existing = await findAssignedToCaller(ctx, id);
+  assertTransition(existing.status, "completed");
+
+  const row = await db.$transaction(async (tx) => {
+    const { count } = await tx.workOrder.updateMany({
+      where: { id: existing.id, organizationId: ctx.organizationId, status: "in_progress", assigneeId: ctx.userId },
+      data: { status: "completed", completedAt: new Date(), completionSummary: summary },
+    });
+    if (count === 0) {
+      const current = await tx.workOrder.findFirst({
+        where: { id: existing.id, organizationId: ctx.organizationId },
+        select: { status: true, assigneeId: true },
+      });
+      throw executionRefusal(current, ctx);
+    }
+    const updated = await tx.workOrder.findFirstOrThrow({
+      where: { id: existing.id, organizationId: ctx.organizationId },
+      select: ROW_SELECT,
+    });
+    await record(tx, ctx, {
+      entityType: "work_order",
+      entityId: existing.id,
+      action: "complete",
+      before: auditSnapshot(existing),
+      after: auditSnapshot(updated),
+    });
+    await createReportVersion(tx, ctx, existing.id, "generate");
+    return updated;
+  });
+  return toView(row, true);
 }

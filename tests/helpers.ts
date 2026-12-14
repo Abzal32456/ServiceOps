@@ -5,7 +5,7 @@ import { createPasswordSource, DEMO_ORGANIZATIONS, seedDemoData } from "@/seed/d
 
 export async function resetDatabase(): Promise<void> {
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "audit_log", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "audit_log", "report", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
   );
 }
 
@@ -33,7 +33,13 @@ export async function contextFor(email: string): Promise<AuthContext> {
 
 /** Seeds the two demo organizations with generated passwords and returns lookups by email. */
 export async function seedDemoWorld() {
-  const report = await seedDemoData(db, createPasswordSource(undefined));
+  // A placeholder hash: these users never log in, and real scrypt would dominate the run time of the suite.
+  const report = await seedDemoData(
+    db,
+    createPasswordSource(undefined),
+    DEMO_ORGANIZATIONS,
+    async () => "not-a-real-hash",
+  );
   const [orgA, orgB] = DEMO_ORGANIZATIONS;
   if (!orgA || !orgB) throw new Error("Demo data must define two organizations");
   const email = (spec: typeof orgA, role: AuthContext["role"]) => {
@@ -49,13 +55,20 @@ export async function seedDemoWorld() {
  * `commit` makes the transaction fail at COMMIT after all statements succeeded (deferred constraint trigger
  * on `table`). Always pair with `dropFailureTriggers()` in afterEach.
  */
-export async function installFailureTrigger(kind: "audit-insert" | "commit", table = "asset"): Promise<void> {
+export async function installFailureTrigger(
+  kind: "audit-insert" | "commit",
+  table = "asset",
+  /** For `audit-insert`: fail only the audit records of this action (default: every one). */
+  onlyAction?: string,
+): Promise<void> {
   await db.$executeRawUnsafe(
     "CREATE OR REPLACE FUNCTION test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'forced failure'; END $$ LANGUAGE plpgsql",
   );
   if (kind === "audit-insert") {
     await db.$executeRawUnsafe(
-      "CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION test_fail()",
+      `CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_log FOR EACH ROW ${
+        onlyAction ? `WHEN (NEW.action = '${onlyAction.replace(/[^a-z_]/g, "")}')` : ""
+      } EXECUTE FUNCTION test_fail()`,
     );
   } else {
     await db.$executeRawUnsafe(
@@ -66,8 +79,41 @@ export async function installFailureTrigger(kind: "audit-insert" | "commit", tab
 
 export async function dropFailureTriggers(): Promise<void> {
   await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_audit ON audit_log");
-  for (const table of ["asset", "work_order"]) {
+  for (const table of ["asset", "work_order", "report"]) {
     await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_fail_commit ON "${table}"`);
   }
   await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_fail()");
+}
+
+/**
+ * Forces two operations to reach their UPDATE at the same moment on a real Postgres: a transaction holds the
+ * row lock while both operations read the same state and queue on the lock; releasing it lets them run one after
+ * the other, so the second one's WHERE clause is evaluated against the committed result of the first.
+ */
+export async function collide<A, B>(id: string, first: () => Promise<A>, second: () => Promise<B>) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+  const holder = db.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM work_order WHERE id = ${id}::uuid FOR UPDATE`;
+      locked();
+      await held;
+    },
+    { timeout: 30_000 },
+  );
+  await lockTaken;
+  const results = Promise.allSettled([first(), second()]);
+  // Wait until both operations are blocked on the lock (their reads do not block).
+  for (let i = 0; i < 100; i++) {
+    const [row] = await db.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE wait_event_type = 'Lock' AND datname = current_database()`;
+    if ((row?.waiting ?? 0) >= 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  release();
+  await holder;
+  return results;
 }

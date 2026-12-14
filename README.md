@@ -49,7 +49,8 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 |---|---|
 | `pnpm dev` / `pnpm build` / `pnpm start` | Next.js dev server / production build / production server |
 | `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm lint` | ESLint, including the module-boundary rule |
+| `pnpm lint` | ESLint (including the module-boundary rule) and `prettier --check` |
+| `pnpm format` | `prettier --write` (printWidth 120, LF; `.prettierignore` skips generated code, migrations and the hand-written docs) |
 | `pnpm test` | Vitest against the `serviceops_test` database (migrations are applied automatically) |
 | `pnpm db:migrate` | Create and apply a migration in development |
 | `pnpm db:deploy` | Apply existing migrations |
@@ -83,3 +84,4 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 | tsx | Runs `prisma/seed.ts` with the `@/` alias and the generated client, which native Node TypeScript support cannot load |
 | qrcode | The only dependency added in slice 4: renders the asset QR code as a PNG data URL on the server (small, no browser APIs). It ships no types, so a 12-line declaration for the one function we call lives in `src/types/qrcode.d.ts` instead of adding `@types/qrcode`. |
 | eslint, eslint-config-next | Linting and the module-boundary rule |
+| prettier | One formatter for the code (it was already installed transitively through shadcn, without a config). `.gitattributes` keeps every checkout on LF; on Windows `core.autocrlf=true` used to give CRLF and failed the check |

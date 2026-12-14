@@ -6,6 +6,20 @@ const nextConfig: NextConfig = {
   // Keep `next dev` from generating AGENTS.md into the repo (project rules live in CLAUDE.md).
   agentRules: false,
   experimental: { agentUpgrade: false },
+  async headers() {
+    return [
+      {
+        // The public report: the link is a bearer secret, so it must not be indexed, cached, or leaked
+        // through the Referer header to anything the page links to.
+        source: "/r/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

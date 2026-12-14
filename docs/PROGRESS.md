@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 ## Slice plan (revised after approval)
 
@@ -13,8 +13,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | 3 | Customers + locations (CRUD, search, archive) | 10 | | 31 | Accepted |
 | 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | Accepted (QR image included) |
 | 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | Accepted |
-| 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | **Done, awaiting review** |
-| 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | |
+| 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | Accepted |
+| 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | **Done, awaiting review** |
 | 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | |
 | -- | **Decision point:** live demo hosting (Fly/Railway + volume vs Cloudflare R2) | | | | |
 | 9 | Photos (Storage interface, upload, authorized download) | 12 | | ~103 | |
@@ -48,6 +48,15 @@ Notes:
   (`BEFORE UPDATE OR DELETE ON audit_log` raising an exception, plus `TRUNCATE` protection) or a revoked `UPDATE/DELETE` grant
   for the application role would make it a database guarantee. The test helpers truncate the table, so the test setup must
   disable the trigger or use a separate role.
+
+- **Create work order vs archive of its location/asset (race).** The checks in `createWorkOrder` (location and asset exist and are
+  not archived) run before the transaction, and the archive guards count open work orders without locking, so a work order can be
+  created in the instant its location is archived (it then sits on an archived location). Closing it needs `SELECT ... FOR SHARE` on
+  the location (and asset) row inside the creating transaction, with the archive taking the matching lock. Accepted at this scale.
+- **Inactive assignee with work orders.** Deactivating a technician (no UI yet) leaves their `assigned` and `in_progress` work orders
+  with them. They cannot be assigned *to* an inactive user, but nothing moves them *away*: an `assigned` one can be reassigned, an
+  `in_progress` one cannot (reassignment is refused, see slice 7) and can only be cancelled and re-created. Needs a decision when
+  user management arrives: unassign on deactivation, a dispatcher alert, or reassignment of started jobs (verify via interviews).
 
 ## Slice 1: skeleton + authentication
 
@@ -443,11 +452,11 @@ Tests added (assignment 32, status rules +2, users +3 and one adjusted, seed +1,
 - A flaky run of the reassign-vs-cancel race test exposed the stale-audit problem described above; after the fix it passed 13 consecutive runs.
 
 Assumptions and gaps (hypotheses: verify via interviews):
-- **Hypothesis: reassignment while `in_progress` is not allowed.** It is unreachable until slice 7 introduces starting work. Whether a dispatcher
+- **Hypothesis: reassignment while `in_progress` is not allowed.** (Slice 7 made `in_progress` reachable and kept the ban; see there.) Whether a dispatcher
   must be able to hand over a job that has started (and what the first technician's partial work means) is to be verified via interviews; the
   rule is one line in `ASSIGNABLE_STATUSES`.
-- Hypothesis: a technician should see the cancel reason of a work order called off after assignment (it may contain internal remarks; if so, show
-  only the fact of cancellation).
+- ~~Hypothesis: a technician should see the cancel reason.~~ Decided after the slice 6 review: a technician sees only the fact of cancellation
+  (status, time and the "do not go" notice), never the reason (slice 7 pre-work).
 - Hypothesis: a technician wants active jobs newest first; ordering by priority or planned time is not built (no planned date exists yet).
 - No unassign action (back to `new`), no assignment history view (only the audit table), no notification to the technician: no consumer yet.
 - A technician who is deactivated keeps their assigned work orders (and still sees them if they can log in); handling that is a user-management
@@ -455,3 +464,140 @@ Assumptions and gaps (hypotheses: verify via interviews):
 - `work_order:assign` is a separate permission although admin and dispatcher have it together with `work_order:write`: it keeps the users module's
   technician lookup independent of the broader write permission.
 - A technician can open the customer, location and asset pages linked from their card (they have read access to those); they show no work-order links.
+
+## Slice 7: completion and the customer report (`/r/[token]`)
+
+Before the slice (requested after the slice 6 review), each in its own commit where the request asked for it:
+
+- **The "hanging" vitest run: not a hang.** The suite was run five times in a row on the slice 6 code, no hangs, all 337 tests green each time
+  (188, 189, 186, 261 and 277 s: the last two were slow, see below). What the earlier "hang" was: two full suites chained in one command, each about
+  190 s, which hit the tool's 400 s limit; the command was moved to the background and I stopped the still-running second suite myself, judging it stuck.
+  I could not reproduce a real stall, so this is the explanation that fits the evidence, not a proof. What I did find: 97 % of the time was spent
+  in tests, and almost all of it in `seedDemoWorld()`, which hashed eight scrypt passwords (about 130 ms each) before every test that uses it; the
+  run time also varied by 50 % between runs on the same code (CPU load of the machine). `seedDemoData` now takes an injectable `hash` (default: the real
+  one) and the shared test helper passes a placeholder, so users that never log in cost nothing. The suite went from about 190 s to about 70 s.
+  Final result for this slice: five consecutive full runs, listed at the end of this section.
+- **Prettier (commit "Tooling" and commit "Reformat").** The suspicion was right but incomplete: the working copies were CRLF (`core.autocrlf=true`
+  on Windows), so prettier's default `endOfLine: lf` flagged them; after normalizing, 35 files still failed at width 120, because there was no
+  config and I had been passing the width by hand. Prettier was not a dependency: it sat in `node_modules` only through shadcn. Now: `.gitattributes`
+  (`* text=auto eol=lf`), `.prettierrc.json` (printWidth 120, endOfLine lf), `.prettierignore` (generated code, lockfile, migrations, `docs`,
+  `CLAUDE.md`, `README.md`), prettier as a devDependency (one formatter; it was already installed anyway), `pnpm format`, and `pnpm lint` now also
+  runs `prettier --check .`. The reformatting is the separate commit that follows (28 files, formatting only, plus the one fix noted in its
+  message: the `@ts-expect-error` comments in `audit/service.test.ts` had to move into the `expect(...)` call).
+- **A technician sees only the fact of cancellation**, never the reason: `listMyWorkOrders` and the technician's `getWorkOrder` return
+  `cancelReason: null` (service level, not just the page); the card still shows "Отменена" with the time and the notice "Выезжать не нужно".
+  Two slice 6 test assertions were changed accordingly.
+- **Technical debt added** (see the section above): create-work-order vs archive race (`FOR SHARE`), inactive assignee with work orders.
+
+Goal: the technician starts and completes a job on a phone; completion produces a frozen report; the dispatcher gives the customer a link.
+No checklist, photos or PDF (slices 8-11), no mail sending.
+
+Done:
+- **Prisma:** `work_order.started_at`, `completed_at`, `completion_summary`; table `report` (`organization_id`, `work_order_id`, `version`, `public_token`
+  unique, `snapshot` jsonb, `created_at`, `revoked_at`; unique (work_order, version)). Migration `report_and_completion`.
+  *No `storage_key`:* nothing is stored as a file until the PDF slice; a nullable column nobody reads or writes is dead weight, and adding it then is
+  a one-line migration. No `created_by` / `revoked_by` either: the audit log already records the actor.
+- **Start** (`startWorkOrder`, `POST /api/work-orders/[id]/start`): assigned -> in_progress with `started_at`. Only the technician the work order is
+  assigned to (new permission `work_order:execute`, technician only: admin and dispatcher get 403). Another technician of the same organization, an
+  unassigned work order, another organization and a missing id are the same 404.
+- **Complete** (`completeWorkOrder`, `POST /api/work-orders/[id]/complete`, body `{summary}`): in_progress -> completed with `completed_at` and the
+  summary (required, 5-5000 characters; empty is "Обязательное поле"). In the same transaction: the first report version is created.
+- **Races:** start and complete are conditional updates (`WHERE status = expected AND assignee_id = caller`), like assignment. The loser gets 409:
+  `invalid_status_transition` when the work order is still the caller's but in another status (cancelled, already started/completed by a double tap),
+  `work_order_changed` when it is no longer the caller's (reassigned). Cancellation is already conditional on status and assignee (slice 6), so
+  complete-vs-cancel has exactly one winner whichever order the commits come in.
+- **Completed is terminal and read-only:** the transition table already had no exits from `completed`; every operation (cancel, assign, start,
+  complete again) is a 409 and a test proves the row, the audit log and the report count do not move.
+- **Reassignment in `in_progress` is refused** (409 `invalid_status_transition`), as decided. **Hypothesis, verify via interviews:** a dispatcher
+  may need to hand over a job that has started (technician ill, car broke down). Today the only way out is cancel and re-create. One line in
+  `ASSIGNABLE_STATUSES` and a rule for what happens to `started_at` would change it.
+- **Reports module** (`src/modules/reports`): `createReportVersion(tx, ctx, workOrderId, kind)` (used by completion and regeneration, inside the caller's
+  transaction), `listReports`, `regenerateReport`, `revokeReport` (permission `report:manage`: admin and dispatcher only; a technician has no access to
+  reports in the app, not even for their own job), and `getPublicReport(token)` (no session).
+  - **Snapshot** (`reportSnapshot` Zod schema, `schemaVersion: 1`), taken inside the transaction: organization name and time zone, customer name,
+    location name and address, asset name and serial number (or none), work order number, title and priority, **the technician's name only**,
+    start and completion times (ISO) and the summary. Not in it: customer contacts and notes, work order description, asset notes/model/manufacturer,
+    any id, `qr_token`, anyone's email or phone. Editing the customer, location, asset or technician later does not change an existing version
+    (tested through the real update services). The organization name and time zone are in the snapshot so the page needs nothing but the snapshot
+    (a hypothesis that the company name belongs on the report: verify via interviews).
+  - **Token:** 32 random bytes, base64url (43 characters), unique index. Stored in clear text, not hashed: the dispatcher must be able to copy the link
+    again later. A database leak therefore exposes live links (the same trade-off as the QR token); no expiry yet (verify via interviews).
+  - **Versions:** completion creates version 1. `regenerateReport` creates version n+1 from the *current* data (so a corrected customer name appears
+    in it) and revokes the active one in the same transaction; it also works after a revoke. `revokeReport` sets `revoked_at` on the active version;
+    revoking with nothing active is 409 `report_not_active`. Both lock the work order row (`SELECT ... FOR UPDATE`), so concurrent regenerations get
+    versions 2 and 3 in order and there is never more than one active version. A work order that is not completed has no report (409
+    `work_order_not_completed`).
+- **Audit** (all in the same transaction, entity `work_order`): `start`, `complete`, `report_generate` (at completion; actor is the technician),
+  `report_regenerate`, `report_revoke`. Report records carry only `reportId`, `reportVersion`, `revokedAt`, never the token (tested).
+- **Public page** `/r/[token]` (outside the signed-in layout, no login): renders the frozen snapshot, mobile-friendly, no links or controls.
+  A malformed, unknown or revoked token is the same 404 page. Headers (set in `next.config.ts` for `/r/*`, also on the 404): `X-Robots-Tag: noindex,
+  nofollow`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, plus `<meta name="robots">`. Found by hand-testing on a production build: a
+  link with broken percent-encoding (`/r/%zz`) made Next answer a bare 500 before any page runs, which would have set "malformed" apart from
+  "unknown"; `proxy.ts` now answers it with a 404 (a test covers it). With the echoed token masked, the 404 pages for a revoked token and an unknown
+  43-character token are byte-identical; pages for other shapes differ only in the length of the echoed URL (the framework puts the requested path
+  into the page payload).
+- **UI:** technician card: "Начать работу" for an assigned job, the "Что сделано" form for a started one, read-only afterwards with the result;
+  the card shows start/completion times; no report anywhere in the technician's UI. Dispatcher/admin card of a completed job: the summary and a
+  "Отчёт для клиента" panel: link (from `APP_URL`), "Скопировать ссылку" (clipboard only), "Написать письмо" (a `mailto:` link with subject and
+  text; nothing is sent), "Отозвать ссылку", "Выпустить новую ссылку", and the list of earlier (revoked) versions.
+
+Tests (337 -> 392 in 24 files): `completion.test.ts` (start, complete, terminal state, visibility, races, rollback), `reports/service.test.ts`
+(snapshot content and immutability, token, public lookup, HTML check, revoke/regenerate, roles and isolation, rollback, concurrency),
+`proxy.test.ts`; slice 6 tests adjusted for the technician's view. Highlights:
+- Isolation for every public function: `startWorkOrder`, `completeWorkOrder`, `createReportVersion`, `listReports`, `regenerateReport`,
+  `revokeReport` (another organization and a missing id give the identical 404; nothing written, no audit); `getPublicReport` has no organization
+  (the token is the credential): tokens of two organizations each return only their own snapshot.
+- Only the assigned technician starts and completes; the other technician of the same organization gets 404 and nothing changes.
+- Races on a real Postgres, forced with the row-lock helper (`collide`, now in `tests/helpers.ts`): complete vs cancel, double complete (one
+  report, one audit pair), start vs cancel, start vs reassignment, double start, two regenerations, two revocations, revoke vs regenerate, plus free
+  races checked against the audit trail. **Note:** "complete vs reassignment" cannot race, because reassignment is refused in `in_progress`; the
+  nearest real race is start vs reassignment and it is covered; reassignment of an `in_progress` job is tested as a plain 409.
+- The public page: `ReportDocument` rendered to HTML and scanned for every forbidden value (internal notes of customer, asset and work order, contact
+  person, phone, customer email, technician email, manufacturer and model, `qr_token`, the report token, every id, any `@`, any UUID pattern).
+- Rollback when the audit record fails (every audit insert; and only the `report_generate` one, proving all-or-nothing) and when the commit fails after
+  the report row was inserted.
+
+Assumptions and gaps (hypotheses: verify via interviews):
+- Summary length 5-5000 characters and "required" are guesses; a real technician may want shorter or structured input (that is what slice 8 does).
+- Whether customers want the technician's name on the report, the company name, the priority and the serial number is unverified.
+- A link has no expiry; regeneration re-snapshots current data (the alternative is a plain new link with the old content).
+- No customer-facing email address is stored on the report or used for `mailto:` (the dispatcher types the recipient).
+- Cancelling an `in_progress` job is still allowed (the table says any non-terminal status); the technician then sees the cancellation notice.
+- The "copy link" button needs a secure context or `localhost`; if the browser refuses, the link is also shown as text.
+- The migration was applied to the dev database by `prisma migrate dev`; the manual check ran against the test database, so no data was created in the dev one.
+
+Verification on 2026-12-14: `tsc --noEmit`, `eslint .`, `prettier --check .`, `pnpm build` clean. **Five consecutive full `vitest run` after the slice, no
+stalls, 392 tests in 24 files green each time: 86, 90, 85, 85 and 87 s.** By hand against the test database (seeded, then truncated; the dev database
+was not touched), HTTP and a phone-sized (375 px) browser: dispatcher assigns in the UI; technician starts, sees "Обязательное поле" on an empty
+summary, completes; the card is then read-only with no report anywhere; dispatcher sees the link, copy and mail buttons; the public page opens
+without a session, no horizontal overflow, headers as specified; revoke gives the 404, regenerate gives a new working link and kills the old one;
+roles and other-technician / other-organization cases give the expected 403 / 404 / 409; a production build (`next start`) was used for the 404
+comparison. The dev server was stopped by its process id and the test data and scratch files removed afterwards.
+
+## Manual walkthrough on the dev database
+
+```powershell
+docker compose up -d
+pnpm db:deploy
+$env:SEED_PASSWORD = "choose-a-12+-char-password"   # or put it in .env
+pnpm db:seed
+pnpm dev                                            # http://localhost:3000, APP_URL in .env must match
+```
+
+1. **Dispatcher:** sign in as `dispatcher@sever-klimat.test`. Clients -> add a client (give it a phone, e-mail and notes), add a location, add an asset
+   with a serial number and notes. Work orders -> new: pick the location and the asset, a title, a description, priority "Высокий". Open it.
+2. Open "Назначить исполнителя", choose Данияр Ахметов, "Назначить". The status is "Назначена". Try reassigning to Руслан Омаров and back.
+3. **Technician:** sign out, sign in as `technician@sever-klimat.test` (phone width, 375 px, in the browser's device mode). You land on "Мои заявки";
+   the job is there. Open it: address, no assign or cancel controls. "Начать работу": status "В работе", "Начата" has a time.
+4. Submit the "Что сделано" form empty: "Обязательное поле". Enter a text of a few sentences, "Завершить": status "Выполнена", the card is read-only,
+   there is no report or link anywhere, and the list shows the job in the finished group.
+5. As the technician try the other technician's job by URL: 404 (sign in as `technician2@...` and open a job of the first one).
+6. **Dispatcher again:** open the same work order: summary, start and finish times, panel "Отчёт для клиента". "Скопировать ссылку" copies the link,
+   "Написать письмо" opens your mail client with the link in the text (nothing is sent).
+7. Open the link in a private window (no session): the report shows the client, location, address, asset and serial number, executor, times and the text;
+   there is no phone, e-mail, note or description. Check the response headers in the developer tools: `X-Robots-Tag`, `Referrer-Policy`, `Cache-Control`.
+8. Edit the client's name and the asset's name, reload the report: the report is unchanged (frozen).
+9. "Отозвать ссылку": the private window now shows "Отчёт недоступен" (the same for a random address like `/r/` + 43 letters).
+10. "Выпустить новую ссылку": a new link with "Версия 2" works, the old one stays dead, and the earlier version is listed as revoked.
+11. Cancel and assign are refused for the completed job (the cancel form is gone; a direct API call gives 409).
+12. Create a second job, assign it, and as the dispatcher cancel it: the technician's list shows it as "Отменена" with "Выезжать не нужно" and no reason.

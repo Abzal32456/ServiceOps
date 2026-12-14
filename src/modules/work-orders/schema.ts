@@ -35,6 +35,11 @@ export const workOrderCancelInput = z.object({
   reason: requiredText(3, 1000),
 });
 
+/** Completing needs the technician's account of the work: it becomes the text of the customer report. */
+export const workOrderCompleteInput = z.object({
+  summary: requiredText(5, 5000),
+});
+
 /** The technician to assign. Existence, role and activity are checked by the service, not here. */
 export const workOrderAssignInput = z.object({
   assigneeId: z.uuid("invalid_id"),
@@ -88,7 +93,11 @@ export type WorkOrderView = {
   assetName: string | null;
   assigneeId: string | null;
   assigneeName: string | null;
+  /** Hidden (null) for a technician: they only learn that the work order was cancelled, not why. */
   cancelReason: string | null;
   cancelledAt: Date | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  completionSummary: string | null;
   createdAt: Date;
 };
