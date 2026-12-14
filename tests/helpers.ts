@@ -5,7 +5,7 @@ import { createPasswordSource, DEMO_ORGANIZATIONS, seedDemoData } from "@/seed/d
 
 export async function resetDatabase(): Promise<void> {
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "audit_log", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "audit_log", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
   );
 }
 
@@ -42,4 +42,32 @@ export async function seedDemoWorld() {
     return user.email;
   };
   return { report, orgA, orgB, email };
+}
+
+/**
+ * Real Postgres failures for atomicity tests. `audit-insert` makes every insert into audit_log fail;
+ * `commit` makes the transaction fail at COMMIT after all statements succeeded (deferred constraint trigger
+ * on `table`). Always pair with `dropFailureTriggers()` in afterEach.
+ */
+export async function installFailureTrigger(kind: "audit-insert" | "commit", table = "asset"): Promise<void> {
+  await db.$executeRawUnsafe(
+    "CREATE OR REPLACE FUNCTION test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'forced failure'; END $$ LANGUAGE plpgsql",
+  );
+  if (kind === "audit-insert") {
+    await db.$executeRawUnsafe(
+      "CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION test_fail()",
+    );
+  } else {
+    await db.$executeRawUnsafe(
+      `CREATE CONSTRAINT TRIGGER test_fail_commit AFTER INSERT OR UPDATE ON "${table}" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_fail()`,
+    );
+  }
+}
+
+export async function dropFailureTriggers(): Promise<void> {
+  await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_audit ON audit_log");
+  for (const table of ["asset", "work_order"]) {
+    await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_fail_commit ON "${table}"`);
+  }
+  await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_fail()");
 }

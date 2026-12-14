@@ -29,5 +29,7 @@ customer is archived.
 - Restoring a customer does not restore its locations; each location is restored on its own, and only under an active customer.
 - Creating a location under an archived customer is refused. Archived records are read-only until restored.
 - Archiving is idempotent and keeps the original `archived_at`.
-- Later slices extend the "forbid" rule: a location with assets or open work orders cannot be archived either.
+- The rule now covers the whole chain: a customer with active locations, a location with active assets or open work orders, and
+  an asset with open work orders cannot be archived (409). "Open" means any status that still has a way out in the work order state
+  machine (new, assigned, in progress); completed and cancelled work orders do not block.
 - Whether dispatchers really want a one-click cascade is a hypothesis, verify via interviews.

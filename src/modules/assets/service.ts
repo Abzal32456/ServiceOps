@@ -219,6 +219,12 @@ export async function archiveAsset(ctx: AuthContext, id: string): Promise<AssetV
   assertCan(ctx, "asset:write");
   const existing = await findOwned(ctx, id);
   if (existing.archivedAt) return toView(existing);
+  // Open = not completed and not cancelled (a test ties this list to the work order state machine). Counted
+  // directly in the table because the work-orders module depends on this one.
+  const openOrders = await db.workOrder.count({
+    where: { organizationId: ctx.organizationId, assetId: existing.id, status: { notIn: ["completed", "cancelled"] } },
+  });
+  if (openOrders > 0) throw new ConflictError("asset_has_open_work_orders");
   return toView(await setArchived(ctx, existing, new Date(), "archive"));
 }
 

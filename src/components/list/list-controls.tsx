@@ -46,18 +46,23 @@ export function ListControls({ basePath, params }: { basePath: string; params: L
 }
 
 export function Pager({ basePath, params, page }: { basePath: string; params: ListParams; page: Page<unknown> }) {
+  return <PagerLinks page={page} hrefFor={(target) => listHref(basePath, { ...params, page: target })} />;
+}
+
+/** Previous / next links for lists with their own filters (the caller builds the hrefs). */
+export function PagerLinks({ page, hrefFor }: { page: Page<unknown>; hrefFor: (page: number) => string }) {
   if (page.total === 0) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span className="text-muted-foreground">{ru.common.page(page.page, page.pageCount, page.total)}</span>
       <div className="flex gap-2">
         {page.page > 1 ? (
-          <Link href={listHref(basePath, { ...params, page: page.page - 1 })} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <Link href={hrefFor(page.page - 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
             {ru.common.prev}
           </Link>
         ) : null}
         {page.page < page.pageCount ? (
-          <Link href={listHref(basePath, { ...params, page: page.page + 1 })} className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <Link href={hrefFor(page.page + 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>
             {ru.common.next}
           </Link>
         ) : null}

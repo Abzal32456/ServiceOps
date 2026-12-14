@@ -4,6 +4,7 @@ import { DetailList } from "@/components/detail-list";
 import { ListControls, Pager } from "@/components/list/list-controls";
 import { readListParams } from "@/components/list/search-params";
 import { buttonVariants } from "@/components/ui/button";
+import { workOrdersHref } from "@/components/work-orders/list-params";
 import { ru } from "@/i18n/ru";
 import { listAssets } from "@/modules/assets";
 import { getLocation } from "@/modules/locations";
@@ -76,6 +77,21 @@ export default async function LocationPage({
                 />
               </>
             )}
+          </div>
+        ) : null}
+        {can(auth, "work_order:read") ? (
+          <div className="flex flex-wrap items-start gap-2">
+            {can(auth, "work_order:write") && !location.archivedAt ? (
+              <Link href={`/work-orders/new?locationId=${location.id}`} className={buttonVariants({ size: "sm" })}>
+                {ru.workOrders.add}
+              </Link>
+            ) : null}
+            <Link
+              href={workOrdersHref({ locationId: location.id })}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {ru.workOrders.forLocation}
+            </Link>
           </div>
         ) : null}
       </section>

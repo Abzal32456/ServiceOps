@@ -4,7 +4,7 @@ import { db } from "@/platform/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { createCustomer } from "@/modules/customers";
 import { archiveLocation, createLocation } from "@/modules/locations";
-import { contextFor, seedDemoWorld } from "../../../tests/helpers";
+import { contextFor, dropFailureTriggers, installFailureTrigger, seedDemoWorld } from "../../../tests/helpers";
 import {
   archiveAsset,
   createAsset,
@@ -406,31 +406,9 @@ describe("audit trail of assets", () => {
 });
 
 describe("atomicity: a change and its audit record are committed together or not at all", () => {
-  const dropTriggers = async () => {
-    await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_audit ON audit_log");
-    await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_commit ON asset");
-    await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_fail()");
-  };
-  const createFunction = () =>
-    db.$executeRawUnsafe(
-      "CREATE FUNCTION test_fail() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'forced failure'; END $$ LANGUAGE plpgsql",
-    );
-  // The audit insert itself fails.
-  const failAuditInsert = async () => {
-    await createFunction();
-    await db.$executeRawUnsafe(
-      "CREATE TRIGGER test_fail_audit BEFORE INSERT ON audit_log FOR EACH ROW EXECUTE FUNCTION test_fail()",
-    );
-  };
-  // Both the change and the audit insert succeed, and the commit itself fails (deferred constraint trigger).
-  const failAtCommit = async () => {
-    await createFunction();
-    await db.$executeRawUnsafe(
-      "CREATE CONSTRAINT TRIGGER test_fail_commit AFTER INSERT OR UPDATE ON asset DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_fail()",
-    );
-  };
-
-  afterEach(dropTriggers);
+  afterEach(dropFailureTriggers);
+  const failAuditInsert = () => installFailureTrigger("audit-insert");
+  const failAtCommit = () => installFailureTrigger("commit", "asset");
 
   const state = async () => ({
     assets: await db.asset.findMany({ orderBy: { id: "asc" } }),
@@ -476,7 +454,7 @@ describe("atomicity: a change and its audit record are committed together or not
   }
 
   it("works again once the failure is gone (the helpers leave no trigger behind)", async () => {
-    await dropTriggers();
+    await dropFailureTriggers();
     await expect(make(adminA, locationA, "Нормальный")).resolves.toBeTruthy();
     expect(await db.auditLog.count()).toBe(1);
   });

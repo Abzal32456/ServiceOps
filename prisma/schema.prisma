@@ -34,12 +34,13 @@ model Organization {
   woSeq     Int      @default(0) @map("wo_seq")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  users     User[]
-  sessions  Session[]
-  customers Customer[]
-  locations Location[]
-  assets    Asset[]
-  auditLogs AuditLog[]
+  users      User[]
+  sessions   Session[]
+  customers  Customer[]
+  locations  Location[]
+  assets     Asset[]
+  auditLogs  AuditLog[]
+  workOrders WorkOrder[]
 
   @@map("organization")
 }
@@ -115,6 +116,7 @@ model Location {
   organization Organization @relation(fields: [organizationId], references: [id])
   customer     Customer     @relation(fields: [customerId], references: [id])
   assets       Asset[]
+  workOrders   WorkOrder[]
 
   @@index([organizationId, customerId, name])
   @@map("location")
@@ -140,6 +142,7 @@ model Asset {
 
   organization Organization @relation(fields: [organizationId], references: [id])
   location     Location     @relation(fields: [locationId], references: [id])
+  workOrders   WorkOrder[]
 
   @@index([organizationId, locationId, name])
   @@index([organizationId, serialNumber])
@@ -165,4 +168,52 @@ model AuditLog {
   @@index([organizationId, entityType, entityId, createdAt])
   @@index([organizationId, createdAt])
   @@map("audit_log")
+}
+
+// The full machine is new -> assigned -> in_progress -> completed, cancelled from any non-terminal status
+// (see src/modules/work-orders/status.ts). Slice 5 only produces new and cancelled.
+enum WorkOrderStatus {
+  new
+  assigned
+  in_progress
+  completed
+  cancelled
+
+  @@map("work_order_status")
+}
+
+enum WorkOrderPriority {
+  low
+  normal
+  high
+  emergency
+
+  @@map("work_order_priority")
+}
+
+model WorkOrder {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  // Per-organization sequence number, shown as WO-0001. Taken from organization.wo_seq inside the creating transaction.
+  number         Int
+  locationId     String            @map("location_id") @db.Uuid
+  // Optional; when set, the asset belongs to the same location (checked by the service).
+  assetId        String?           @map("asset_id") @db.Uuid
+  title          String
+  description    String?
+  priority       WorkOrderPriority @default(normal)
+  status         WorkOrderStatus   @default(new)
+  cancelReason   String?           @map("cancel_reason")
+  cancelledAt    DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  location     Location     @relation(fields: [locationId], references: [id])
+  asset        Asset?       @relation(fields: [assetId], references: [id])
+
+  @@unique([organizationId, number])
+  @@index([organizationId, status, number])
+  @@index([organizationId, locationId, status])
+  @@index([organizationId, assetId, number])
+  @@map("work_order")
 }

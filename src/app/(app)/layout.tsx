@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LogoutButton } from "@/components/auth/logout-button";
 import { ru } from "@/i18n/ru";
 import { getCurrentOrganization } from "@/modules/organizations";
+import { can } from "@/platform/rbac";
 import { requireAuthPage } from "@/platform/session-cookie";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -24,6 +25,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Link href="/customers" className="underline-offset-4 hover:underline">
           {ru.customers.nav}
         </Link>
+        {can(auth, "work_order:read") ? (
+          <Link href="/work-orders" className="underline-offset-4 hover:underline">
+            {ru.workOrders.nav}
+          </Link>
+        ) : null}
       </nav>
       <main className="mx-auto max-w-3xl p-4">{children}</main>
     </div>

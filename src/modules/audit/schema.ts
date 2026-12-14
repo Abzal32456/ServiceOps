@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-// Extended together with the feature that writes the new kind of record (work orders arrive in slice 5).
-export const AUDIT_ENTITY_TYPES = ["asset"] as const;
-export const AUDIT_ACTIONS = ["create", "update", "archive", "restore"] as const;
+// Extended together with the feature that writes the new kind of record. Assignment will be recorded as an
+// "assign" action on the work order in slice 6.
+export const AUDIT_ENTITY_TYPES = ["asset", "work_order"] as const;
+export const AUDIT_ACTIONS = ["create", "update", "archive", "restore", "cancel"] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

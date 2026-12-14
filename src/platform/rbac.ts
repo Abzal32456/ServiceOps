@@ -7,8 +7,29 @@ import { ForbiddenError } from "./errors";
  * Later slices extend this map together with the feature that needs the permission.
  */
 export const PERMISSIONS = {
-  admin: ["org:read", "user:manage", "customer:read", "customer:write", "location:read", "location:write", "asset:read", "asset:write"],
-  dispatcher: ["org:read", "customer:read", "customer:write", "location:read", "location:write", "asset:read", "asset:write"],
+  admin: [
+    "org:read",
+    "user:manage",
+    "customer:read",
+    "customer:write",
+    "location:read",
+    "location:write",
+    "asset:read",
+    "asset:write",
+    "work_order:read",
+    "work_order:write",
+  ],
+  dispatcher: [
+    "org:read",
+    "customer:read",
+    "customer:write",
+    "location:read",
+    "location:write",
+    "asset:read",
+    "asset:write",
+    "work_order:read",
+    "work_order:write",
+  ],
   technician: ["org:read", "customer:read", "location:read", "asset:read"],
 } as const satisfies Record<Role, readonly string[]>;
 

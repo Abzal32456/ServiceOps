@@ -27,6 +27,11 @@ pnpm db:deploy
 pnpm dev
 ```
 
+`APP_URL` in `.env` is **required**: the public origin of the application (`http://localhost:3000` in development, the real
+`https://...` address in production). The server validates it with Zod at start and refuses to boot without it. QR sticker
+links are built from `APP_URL` only, never from request headers, so a printed sticker keeps working as long as `APP_URL`
+does not change; changing it invalidates printed stickers. In production it must be `https://`.
+
 Open http://localhost:3000 and register an organization, or seed two demo organizations:
 
 ```powershell

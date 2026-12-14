@@ -119,8 +119,8 @@ export async function updateLocation(
 }
 
 /**
- * Refused while the location still has active assets (ADR 0003: archive deliberately, no cascade).
- * Counts rows in the `asset` table directly because the assets module depends on this one.
+ * Refused while the location still has active assets or open work orders (ADR 0003: archive deliberately, no
+ * cascade). Counts rows in the `asset` and `work_order` tables directly because those modules depend on this one.
  * Archiving an already archived location is a no-op.
  */
 export async function archiveLocation(ctx: AuthContext, id: string): Promise<LocationView> {
@@ -131,6 +131,16 @@ export async function archiveLocation(ctx: AuthContext, id: string): Promise<Loc
     where: { organizationId: ctx.organizationId, locationId: existing.id, archivedAt: null },
   });
   if (activeAssets > 0) throw new ConflictError("location_has_active_assets");
+  // "Open" = not completed and not cancelled. The status list is spelled out here (instead of importing the
+  // work-orders module, which depends on this one); a test ties it to the state machine.
+  const openOrders = await db.workOrder.count({
+    where: {
+      organizationId: ctx.organizationId,
+      locationId: existing.id,
+      status: { notIn: ["completed", "cancelled"] },
+    },
+  });
+  if (openOrders > 0) throw new ConflictError("location_has_open_work_orders");
   return toView(
     await db.location.update({
       where: { id: existing.id, organizationId: ctx.organizationId },

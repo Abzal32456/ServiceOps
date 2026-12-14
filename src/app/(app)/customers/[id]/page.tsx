@@ -4,6 +4,7 @@ import { DetailList } from "@/components/detail-list";
 import { ListControls, Pager } from "@/components/list/list-controls";
 import { readListParams } from "@/components/list/search-params";
 import { buttonVariants } from "@/components/ui/button";
+import { workOrdersHref } from "@/components/work-orders/list-params";
 import { ru } from "@/i18n/ru";
 import { getCustomer } from "@/modules/customers";
 import { listLocations } from "@/modules/locations";
@@ -60,6 +61,16 @@ export default async function CustomerPage({
                 />
               </>
             )}
+          </div>
+        ) : null}
+        {can(auth, "work_order:read") ? (
+          <div>
+            <Link
+              href={workOrdersHref({ customerId: customer.id })}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {ru.workOrders.forCustomer}
+            </Link>
           </div>
         ) : null}
       </section>

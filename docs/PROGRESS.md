@@ -11,8 +11,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | 1 | Skeleton + org sign-up + login/logout + sessions + RBAC core + PDF spike | 18 | | 18 | Accepted |
 | 2 | Users via seed (admin / dispatcher / technician in two demo organizations), no UI | 3 | | 21 | Accepted |
 | 3 | Customers + locations (CRUD, search, archive) | 10 | | 31 | Accepted |
-| 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | **Done, awaiting review** (QR image included) |
-| 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | |
+| 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | Accepted (QR image included) |
+| 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | **Done, awaiting review** |
 | 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | |
 | 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | |
 | 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | |
@@ -37,6 +37,17 @@ Notes:
   be gated: disabled by an environment flag, or protected by an invite code, or limited to a first-run bootstrap.
   The demo organizations then come from `pnpm db:seed`.
 - Review before the same deployment: no login rate limiting or lockout (see Known gaps in slice 1).
+
+## Technical debt (accepted, not scheduled)
+
+- **QR token reissue.** A token is permanent and cannot be revoked. If a sticker leaks or is photographed, there is no way to
+  invalidate it short of deleting the asset. Needs an admin action "reissue QR" that replaces `qr_token`, writes an audit
+  record (without the token values) and tells the user to reprint the sticker. Until then, treat the QR link as a bearer
+  link to an authenticated page (the page itself still requires login and organization membership).
+- **Audit log immutability in the database.** `audit_log` is write-only only by an ESLint rule and review. A Postgres trigger
+  (`BEFORE UPDATE OR DELETE ON audit_log` raising an exception, plus `TRUNCATE` protection) or a revoked `UPDATE/DELETE` grant
+  for the application role would make it a database guarantee. The test helpers truncate the table, so the test setup must
+  disable the trigger or use a separate role.
 
 ## Slice 1: skeleton + authentication
 
@@ -266,12 +277,102 @@ Assumptions, deviations and gaps (hypotheses: verify via interviews):
 - Hypothesis: a QR sticker is a bearer link to an *authenticated* page, not a public one; a technician must be signed in, which on a phone means a one-time login.
   Whether technicians accept that, and whether stickers survive weather and cleaning, must be verified via interviews.
 - Hypothesis: categories (refrigeration, HVAC, other) and the fields (manufacturer, model, serial, installed date, notes) are enough for a first asset card.
-- The QR URL is built from the request host (`x-forwarded-host` / `host`, `x-forwarded-proto`). Behind a proxy this must be set correctly, or a fixed
-  `APP_URL` setting should replace it (not built: no consumer). A printed token stays valid for the life of the asset.
+- ~~The QR URL is built from the request host.~~ Replaced after review: the URL is built only from the required `APP_URL` setting (see "Slice 5, before the slice").
 - No QR sticker print/PDF layout, no regenerate-token action (a leaked sticker cannot be revoked yet), no asset move between locations, no global asset list.
 - The audit log has no read API or viewer and no database-level immutability; the only guards are the ESLint rule and code review. `actor_user_id` is nullable for
   future system actors. WorkOrder audit (entity type `work_order`) is added in slice 5.
 - The "history of work orders" section is an empty placeholder until slice 5.
-- `getRequestOrigin` and the proxy header `x-app-path` are overwritten server-side on every request, so a client cannot choose them.
+- The proxy header `x-app-path` is overwritten server-side on every request, so a client cannot choose it.
 - The `qrcode` type declaration is local (`src/types/qrcode.d.ts`); see README, Dependencies.
 - Duplicate-serial check is advisory only and is not enforced against concurrent creates.
+
+## Slice 5: work orders (create, list, detail, cancel)
+
+Before the slice (requested after the slice 4 review):
+- `APP_URL` is a required environment variable, validated with Zod at server start (`src/platform/env.ts`, run from
+  `src/instrumentation.ts`): an absolute origin (no path, query, fragment or credentials), normalized, `https://` required in
+  production except for localhost. In production the process exits with a clear message; in development the error is thrown.
+  The QR image URL is built **only** from it (`getRequestOrigin` and its request-header logic were deleted). `.env.example` and
+  README updated. Checked: `next start` with an empty `APP_URL` exits with `APP_URL: is required`; a dev request with a spoofed
+  `Host: evil.example` still prints the `APP_URL` address on the asset page.
+- Technical debt section added above (QR reissue, audit immutability trigger).
+
+Goal: dispatchers and admins create work orders for a location (optionally an asset), find them in a filterable list, open a card and
+cancel with a reason. Statuses produced in this slice: `new` and `cancelled`. Assignment, start and completion are slices 6 and later.
+
+Done:
+- Prisma: `work_order` (organization_id, `number` int, location_id, asset_id optional, title, description, priority enum, status enum
+  with all five statuses, cancel_reason, cancelled_at) with unique (organization_id, number) and list indexes; migration `work_orders`.
+  `organization.wo_seq` already existed.
+- **State machine** in `src/modules/work-orders/status.ts`: the full table new -> assigned -> in_progress -> completed, cancelled from
+  any non-terminal status, `completed` and `cancelled` terminal. Only `new -> cancelled` is executed now; the rest is described so that
+  slices 6-7 add behaviour, not rules. `OPEN_STATUSES` (statuses with a way out) is what blocks archiving.
+- **Numbering:** `UPDATE organization SET wo_seq = wo_seq + 1 ... RETURNING` inside the creating transaction. Concurrent creations queue
+  on the organization row; a rolled-back creation does not consume a number (the increment rolls back with it). Displayed as `WO-0001`
+  (stored as an integer; past 9999 the number simply grows).
+- Priorities `low | normal | high | emergency` (default normal). Location required, asset optional. The location and asset must be active and
+  of the caller's organization; another organization's id gives the same `location_not_found` / `asset_not_found` as a missing one (an
+  asset that exists in another organization never produces `asset_location_mismatch`, so the mismatch code cannot be used to probe).
+  `asset.location_id` must equal the work order's location (`asset_location_mismatch`).
+- Permissions: `work_order:read` and `work_order:write` for admin and dispatcher. **A technician has no access to work orders in this
+  slice** (403 in services, redirected from the pages); their "my jobs" list arrives in slice 6.
+- **Cancel:** reason required (3-1000 characters), terminal, no way out. Cancelling a cancelled work order is 409 `already_cancelled`;
+  cancelling a completed one is 409 `invalid_status_transition`. The update is conditional on the status that was read, so two
+  simultaneous cancellations cannot both succeed.
+- **Audit:** `create` and `cancel` are written through `audit.record` in the same transaction (entity type `work_order`, new action
+  `cancel`); snapshots are an allow-list (number, title, description, priority, status, location, asset, cancel reason and time).
+- **Archive guards (ADR 0003):** archiving a location with open work orders is 409 `location_has_open_work_orders`; archiving an
+  asset with open work orders is 409 `asset_has_open_work_orders`. Completed and cancelled work orders do not block. The assets and
+  locations services count `work_order` rows directly (the work-orders module depends on them, not the other way round); a test
+  ties the hard-coded "not completed and not cancelled" condition to `OPEN_STATUSES` for every status.
+- **List:** filters by status, priority, customer, location and asset; search by title and by number (`WO-0003`, `wo0003`, `0003`, `3`);
+  `%`, `_` and `\` are literal; server pagination (20 per page, max 100), newest number first. Junk status/priority/page values fall
+  back to "no filter", a malformed id is a validation error.
+- Routes (mutations only): `POST /api/work-orders`, `POST /api/work-orders/[id]/cancel`.
+- Pages (Russian UI, 375 px): `/work-orders` (search, status and priority selects, filter chips with "reset" for customer / location /
+  asset, pager), `/work-orders/new` (step 1: find a location by name unless it arrives from a location or asset page; step 2: form with
+  the location's active assets in a select), `/work-orders/[id]` (details, links, cancel reason block, cancel form in a `<details>`).
+  Entry points: "Заявки" in the navigation, "Создать заявку" on the location and asset pages, "Заявки объекта" / "Заявки клиента" links.
+- **Asset page:** the placeholder is replaced by the real history (10 latest work orders of the asset, "all orders" link when there are
+  more); hidden for roles without `work_order:read`.
+
+Verification run on 2026-12-14:
+- `tsc --noEmit`, `eslint .`, `pnpm build`: clean. `vitest run`: 295 tests in 18 files, all passing (204 before the slice).
+- By hand against a throwaway copy of the data (the test database, seeded, then truncated; the development database was not touched):
+  create with and without asset, mismatching asset (400), foreign location and asset (400, same as missing), technician (403), no session
+  (401), cancel without reason (400), foreign organization (404), repeated cancel (409 `already_cancelled`), archive guards (409), 20 parallel
+  creations over HTTP (20 unique numbers, no gaps), technician redirected from `/work-orders`, asset history rows, spoofed `Host`.
+  In the browser at 375 px: pick location -> create form with inline validation -> detail -> cancel form validation -> cancelled card,
+  list with status and priority filters, filter chip for an asset, asset page with QR and history; no horizontal overflow on any of them.
+
+Tests added (91: work orders service 48, status machine 30 of which 25 are the table, `APP_URL` 11, Origin check +2; total 204 -> 295):
+- **The whole transition table:** every one of the 25 (from, to) pairs is asserted explicitly against an independently written list;
+  terminal statuses have no exits, cancel is possible from every open status and no terminal one, no self or backward transitions, and
+  the statuses equal the database enum.
+- **20 parallel creations** give 20 unique numbers 1..20 without gaps, the counter equals 20, 20 audit rows; two organizations creating
+  in parallel are numbered independently.
+- **A rollback does not burn a number**, checked with real Postgres failures: the audit insert failing, the COMMIT itself failing
+  (deferred constraint trigger), and several failures in a row followed by a success (numbers stay 1, 2, 3).
+- asset/location mismatch, foreign and archived location and asset, no trace (no row, no audit, counter unchanged) after any refusal.
+- Roles (technician forbidden everywhere and nothing changes), Zod validation codes, cancel rules (reason, repeat, completed, from every
+  open status, simultaneous cancels, rollback on audit failure and on commit failure), audit before/after and actor.
+- List: each filter and combinations, number search spellings, literal `%` `_` `\`, pagination without overlap, junk parameters.
+- Archive guards for every status; another organization's open work orders do not block.
+- **Tenant isolation for every public function** (list incl. foreign location / asset / customer filters, get, create, cancel).
+- `APP_URL` parsing (required, normalization, rejected forms, https in production).
+- The existing Origin test now also covers the two new mutating routes (18 tests).
+- The failure-trigger helpers moved to `tests/helpers.ts` and are shared with the asset atomicity tests.
+
+Assumptions and gaps (hypotheses: verify via interviews):
+- Hypothesis: a work order needs only a title (3-200 characters), optional description and a priority; no planned date, contact person
+  for the visit or customer reference number yet. Whether dispatchers need a customer-side ticket number is to be verified via interviews.
+- Hypothesis: four priorities with no SLA meaning (the SLA engine is out of scope).
+- There is no edit of a work order after creation (no consumer: the only requested changes are cancel and, later, assignment).
+- The location and asset checks run before the numbering transaction, so they are not serializable against a concurrent archive of the same
+  location or asset (a work order could be created just as the location is archived). The archive guards have the same window. Both are accepted
+  at this scale; a row lock (`SELECT ... FOR SHARE`) in the creating transaction would close it.
+- The number is an integer shown as `WO-0001`; the `WO-` prefix is not configurable per organization.
+- An empty required field (title, reason) shows "Слишком короткое значение" rather than "Обязательное поле": the shared `requiredText` helper
+  reports `too_short` for an empty string. Same behaviour as in the earlier slices.
+- The location picker on the new work order page searches active locations by name only (first 20); fine for demo data, to be revisited
+  with real customers.
