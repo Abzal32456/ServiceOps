@@ -9,6 +9,7 @@ import { containsText } from "@/platform/search";
 import { parseId } from "@/platform/zod";
 import { getAsset } from "@/modules/assets";
 import { record, type AuditSnapshot } from "@/modules/audit";
+import { attachChecklist, submitChecklist } from "@/modules/checklists";
 import { getLocation } from "@/modules/locations";
 import { createReportVersion } from "@/modules/reports";
 import { getAssignableTechnician } from "@/modules/users";
@@ -205,6 +206,8 @@ export async function listMyWorkOrders(
  * - The number comes from `organization.wo_seq`, incremented by one atomic UPDATE inside the creating
  *   transaction: concurrent creations queue on the organization row, and a rolled-back creation does not
  *   consume a number.
+ * - An optional checklist template is copied into the work order's own checklist in the same transaction (see
+ *   `attachChecklist`); an unknown, foreign or archived template refuses the whole creation.
  * The checks run before the transaction (they use their own connections); like the archive guards they are not
  * serializable against a concurrent archive of the same location.
  */
@@ -251,6 +254,9 @@ export async function createWorkOrder(ctx: AuthContext, rawInput: unknown): Prom
       before: null,
       after: auditSnapshot(created),
     });
+    if (input.checklistTemplateId) {
+      await attachChecklist(tx, ctx, created.id, input.checklistTemplateId, "checklistTemplateId");
+    }
     return created;
   });
   return toView(row);
@@ -433,6 +439,8 @@ export async function startWorkOrder(ctx: AuthContext, id: string): Promise<Work
  * transaction the first version of the customer report is created (a snapshot of the facts at this moment), so a
  * completed work order always has a report. `completed` is terminal: nothing changes the work order afterwards.
  * Conditional update on status and assignee; the loser of a race (a cancellation, a double tap) gets a 409.
+ * With a checklist, every required item must be answered (409 `checklist_incomplete` listing the missing item ids,
+ * nothing changes) and the checklist is submitted in the same transaction; its answers go into the report.
  */
 export async function completeWorkOrder(ctx: AuthContext, id: string, rawInput: unknown): Promise<WorkOrderView> {
   assertCan(ctx, "work_order:execute");
@@ -456,12 +464,14 @@ export async function completeWorkOrder(ctx: AuthContext, id: string, rawInput: 
       where: { id: existing.id, organizationId: ctx.organizationId },
       select: ROW_SELECT,
     });
+    // Takes the answers as they are now: the autosave of the same work order is locked out by our row lock.
+    const checklist = await submitChecklist(tx, ctx, existing.id);
     await record(tx, ctx, {
       entityType: "work_order",
       entityId: existing.id,
       action: "complete",
-      before: auditSnapshot(existing),
-      after: auditSnapshot(updated),
+      before: { ...auditSnapshot(existing), ...(checklist ? { checklist: checklist.before } : {}) },
+      after: { ...auditSnapshot(updated), ...(checklist ? { checklist: checklist.after } : {}) },
     });
     await createReportVersion(tx, ctx, existing.id, "generate");
     return updated;

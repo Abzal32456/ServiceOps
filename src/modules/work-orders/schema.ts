@@ -19,6 +19,8 @@ const optionalId = () =>
 export const workOrderCreateInput = z.object({
   locationId: z.uuid("invalid_id"),
   assetId: optionalId(),
+  /** Optional checklist template; its items are copied into the work order's own checklist. */
+  checklistTemplateId: optionalId(),
   title: requiredText(3, 200),
   description: optionalText(5000),
   // A missing priority is "normal"; an unknown one is rejected (not silently defaulted).

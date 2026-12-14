@@ -34,14 +34,16 @@ model Organization {
   woSeq     Int      @default(0) @map("wo_seq")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  users      User[]
-  sessions   Session[]
-  customers  Customer[]
-  locations  Location[]
-  assets     Asset[]
-  auditLogs  AuditLog[]
-  workOrders WorkOrder[]
-  reports    Report[]
+  users              User[]
+  sessions           Session[]
+  customers          Customer[]
+  locations          Location[]
+  assets             Asset[]
+  auditLogs          AuditLog[]
+  workOrders         WorkOrder[]
+  reports            Report[]
+  checklistTemplates ChecklistTemplate[]
+  checklistResults   ChecklistResult[]
 
   @@map("organization")
 }
@@ -217,11 +219,12 @@ model WorkOrder {
   completionSummary String?           @map("completion_summary")
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  location     Location     @relation(fields: [locationId], references: [id])
-  asset        Asset?       @relation(fields: [assetId], references: [id])
-  assignee     User?        @relation(fields: [assigneeId], references: [id])
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  location     Location         @relation(fields: [locationId], references: [id])
+  asset        Asset?           @relation(fields: [assetId], references: [id])
+  assignee     User?            @relation(fields: [assigneeId], references: [id])
   reports      Report[]
+  checklist    ChecklistResult?
 
   @@unique([organizationId, number])
   @@index([organizationId, status, number])
@@ -252,4 +255,46 @@ model Report {
   @@unique([workOrderId, version])
   @@index([organizationId, workOrderId])
   @@map("report")
+}
+
+// A reusable list of things a technician checks or measures. `items` is validated by the checklists module
+// (id, label, type check|number|text, required, unit); templates are created by the seed, there is no builder yet.
+// Archived templates cannot be chosen for new work orders. Editing or archiving a template never touches the
+// checklists already attached to work orders: those keep their own copy (ChecklistResult.itemsSnapshot).
+model ChecklistTemplate {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  name           String
+  items          Json
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id])
+  results      ChecklistResult[]
+
+  @@unique([organizationId, name])
+  @@map("checklist_template")
+}
+
+// The checklist of one work order (at most one): a frozen copy of the template's items and name, and the
+// technician's answers {itemId: value}. `submittedAt` is set when the work order is completed.
+// templateId only records where the copy came from; it is nulled if the template row is ever deleted.
+model ChecklistResult {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  workOrderId    String    @unique @map("work_order_id") @db.Uuid
+  templateId     String?   @map("template_id") @db.Uuid
+  templateName   String    @map("template_name")
+  itemsSnapshot  Json      @map("items_snapshot")
+  answers        Json      @default("{}")
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  workOrder    WorkOrder          @relation(fields: [workOrderId], references: [id])
+  template     ChecklistTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, workOrderId])
+  @@map("checklist_result")
 }

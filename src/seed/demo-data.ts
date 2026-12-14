@@ -1,9 +1,59 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient, Role } from "@/generated/prisma/client";
 import { hashPassword } from "@/modules/auth";
+import { checklistTemplateInput, type ChecklistTemplateInput } from "@/modules/checklists";
 
 export type SeedUserSpec = { role: Role; name: string; email: string };
-export type SeedOrganizationSpec = { name: string; users: SeedUserSpec[] };
+export type SeedOrganizationSpec = {
+  name: string;
+  users: SeedUserSpec[];
+  /** Checklist templates of the organization; there is no template builder yet, so the seed is the only source. */
+  templates?: ChecklistTemplateInput[];
+};
+
+// Invented content. HYPOTHESIS, verify via interviews: which items, units and "required" flags real HVAC and
+// refrigeration technicians actually need (the two templates below are a guess made at a desk).
+export const DEMO_CHECKLIST_TEMPLATES: ChecklistTemplateInput[] = [
+  {
+    name: "Плановое ТО холодильной установки",
+    items: [
+      { id: "visual_inspection", label: "Внешний осмотр установки, следов утечки нет", type: "check", required: true },
+      { id: "condenser_cleaned", label: "Конденсатор очищен", type: "check", required: true },
+      { id: "fans_checked", label: "Вентиляторы вращаются без шума и вибрации", type: "check", required: true },
+      { id: "suction_pressure", label: "Давление всасывания", type: "number", required: true, unit: "бар" },
+      { id: "discharge_pressure", label: "Давление нагнетания", type: "number", required: true, unit: "бар" },
+      { id: "compressor_current", label: "Ток компрессора", type: "number", required: false, unit: "А" },
+      { id: "chamber_temperature", label: "Температура в камере", type: "number", required: true, unit: "°C" },
+      { id: "defrost_checked", label: "Оттайка отработала штатно", type: "check", required: false },
+      { id: "remarks", label: "Замечания и рекомендации", type: "text", required: false },
+    ],
+  },
+  {
+    name: "Диагностика кондиционера",
+    items: [
+      { id: "complaint", label: "Жалоба клиента (со слов)", type: "text", required: true },
+      { id: "indoor_unit_checked", label: "Внутренний блок осмотрен, фильтры чистые", type: "check", required: true },
+      { id: "outdoor_unit_checked", label: "Наружный блок осмотрен", type: "check", required: true },
+      { id: "drain_clear", label: "Дренаж свободен", type: "check", required: false },
+      {
+        id: "supply_air_temperature",
+        label: "Температура воздуха на выходе",
+        type: "number",
+        required: true,
+        unit: "°C",
+      },
+      {
+        id: "return_air_temperature",
+        label: "Температура воздуха на входе",
+        type: "number",
+        required: false,
+        unit: "°C",
+      },
+      { id: "error_code", label: "Код ошибки на дисплее", type: "text", required: false },
+      { id: "finding", label: "Результат диагностики", type: "text", required: true },
+    ],
+  },
+];
 
 // Fictional demo data. Emails use the reserved .test TLD. There are no passwords here on purpose:
 // they come from a PasswordSource (SEED_PASSWORD from the environment, or generated at seed time).
@@ -16,6 +66,7 @@ export const DEMO_ORGANIZATIONS: SeedOrganizationSpec[] = [
       { role: "technician", name: "Данияр Ахметов", email: "technician@sever-klimat.test" },
       { role: "technician", name: "Руслан Омаров", email: "technician2@sever-klimat.test" },
     ],
+    templates: DEMO_CHECKLIST_TEMPLATES,
   },
   {
     name: "Алтын Холод",
@@ -25,6 +76,7 @@ export const DEMO_ORGANIZATIONS: SeedOrganizationSpec[] = [
       { role: "technician", name: "Ерлан Бекетов", email: "technician@altyn-holod.test" },
       { role: "technician", name: "Динара Касымова", email: "technician2@altyn-holod.test" },
     ],
+    templates: DEMO_CHECKLIST_TEMPLATES,
   },
 ];
 
@@ -102,6 +154,16 @@ export async function seedDemoData(
     }
     const organizationId =
       existing[0]?.organization.id ?? (await db.organization.create({ data: { name: spec.name } })).id;
+
+    // A template is matched by name within the organization; an existing one is left as it is.
+    for (const template of spec.templates ?? []) {
+      const parsed = checklistTemplateInput.parse(template);
+      await db.checklistTemplate.upsert({
+        where: { organizationId_name: { organizationId, name: parsed.name } },
+        update: {},
+        create: { organizationId, name: parsed.name, items: parsed.items },
+      });
+    }
 
     for (const user of spec.users) {
       const found = await db.user.findUnique({ where: { email: user.email } });

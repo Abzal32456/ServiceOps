@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ru } from "@/i18n/ru";
 import { getAsset, listAssets } from "@/modules/assets";
+import { listChecklistTemplates } from "@/modules/checklists";
 import { getLocation, listLocations } from "@/modules/locations";
 import { WORK_ORDER_PRIORITIES } from "@/modules/work-orders";
 import { orNotFound } from "@/platform/pages";
@@ -82,6 +83,7 @@ export default async function NewWorkOrderPage({
   const location = await orNotFound(getLocation(auth, locationId));
   if (location.archivedAt) redirect(`/locations/${location.id}`);
   const assets = await listAssets(auth, { locationId: location.id, status: "active", pageSize: 100 });
+  const templates = await listChecklistTemplates(auth);
 
   const fields: FieldDef[] = [
     { name: "title", label: ru.workOrders.titleField },
@@ -102,6 +104,21 @@ export default async function NewWorkOrderPage({
       options: WORK_ORDER_PRIORITIES.map((value) => ({ value, label: ru.workOrders.priorities[value] })),
       defaultValue: "normal",
     },
+    // Optional; archived templates are not offered. Attached before work starts (it can be changed until then).
+    ...(templates.length > 0
+      ? [
+          {
+            name: "checklistTemplateId",
+            label: ru.workOrders.checklistField,
+            type: "select" as const,
+            options: [
+              { value: "", label: ru.checklist.none },
+              ...templates.map((t) => ({ value: t.id, label: t.name })),
+            ],
+            defaultValue: "",
+          },
+        ]
+      : []),
     { name: "description", label: ru.workOrders.description, type: "textarea" },
   ];
 

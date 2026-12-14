@@ -31,6 +31,25 @@ export const reportSnapshot = z.object({
   startedAt: z.string(),
   completedAt: z.string(),
   summary: z.string(),
+  /**
+   * The checklist with its answers, or null when the work order had none. Added after the first reports existed:
+   * those have no such key, so it is optional (an additive change; `schemaVersion` stays 1).
+   */
+  checklist: z
+    .object({
+      templateName: z.string(),
+      items: z.array(
+        z.object({
+          label: z.string(),
+          type: z.enum(["check", "number", "text"]),
+          required: z.boolean(),
+          unit: z.string().nullable(),
+          answer: z.union([z.boolean(), z.number(), z.string()]).nullable(),
+        }),
+      ),
+    })
+    .nullable()
+    .optional(),
 });
 export type ReportSnapshot = z.infer<typeof reportSnapshot>;
 

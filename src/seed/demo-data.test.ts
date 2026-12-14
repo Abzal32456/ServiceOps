@@ -126,6 +126,34 @@ describe("seedDemoData", () => {
     }
   });
 
+  it("creates the two checklist templates in every organization, once, and leaves an edited one alone", async () => {
+    await seedDemoData(db, createPasswordSource(undefined));
+    const names = ["Диагностика кондиционера", "Плановое ТО холодильной установки"];
+    for (const spec of DEMO_ORGANIZATIONS) {
+      const templates = await db.checklistTemplate.findMany({
+        where: { organization: { name: spec.name } },
+        orderBy: { name: "asc" },
+      });
+      expect(templates.map((t) => t.name)).toEqual(names);
+      expect(templates.every((t) => t.archivedAt === null)).toBe(true);
+    }
+    expect(await db.checklistTemplate.count()).toBe(4);
+
+    // A second run neither duplicates nor overwrites what was changed in the meantime.
+    await db.checklistTemplate.updateMany({ where: { name: names[0]! }, data: { items: [] } });
+    await seedDemoData(db, createPasswordSource(undefined));
+    expect(await db.checklistTemplate.count()).toBe(4);
+    expect(await db.checklistTemplate.count({ where: { name: names[0]!, items: { equals: [] } } })).toBe(2);
+  });
+
+  it("refuses a template that does not satisfy the schema (duplicate item ids)", async () => {
+    const spec = DEMO_ORGANIZATIONS[0]!;
+    const item = { id: "a", label: "Пункт", type: "check" as const, required: true };
+    const broken = { ...spec, templates: [{ name: "Сломанный шаблон", items: [item, item] }] };
+    await expect(seedDemoData(db, createPasswordSource(undefined), [broken])).rejects.toThrow();
+    expect(await db.checklistTemplate.count()).toBe(0);
+  });
+
   it("refuses to attach an existing email to a different organization", async () => {
     const [a, b] = DEMO_ORGANIZATIONS as [(typeof DEMO_ORGANIZATIONS)[number], (typeof DEMO_ORGANIZATIONS)[number]];
     await seedDemoData(db, createPasswordSource(undefined), [a]);

@@ -51,10 +51,10 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm lint` | ESLint (including the module-boundary rule) and `prettier --check` |
 | `pnpm format` | `prettier --write` (printWidth 120, LF; `.prettierignore` skips generated code, migrations and the hand-written docs) |
-| `pnpm test` | Vitest against the `serviceops_test` database (migrations are applied automatically) |
+| `pnpm test` | Vitest against the `serviceops_test` database (migrations are applied automatically). One file (`tests/public-report-http.test.ts`) starts a throwaway `next dev` on a random port with its own build directory `.next-test`; it does not touch a running `pnpm dev` |
 | `pnpm db:migrate` | Create and apply a migration in development |
 | `pnpm db:deploy` | Apply existing migrations |
-| `pnpm db:seed` | Create two demo organizations with an admin, a dispatcher and two technicians each (see below) |
+| `pnpm db:seed` | Create two demo organizations with an admin, a dispatcher, two technicians and two checklist templates each (see below) |
 
 ## Architecture in one minute
 

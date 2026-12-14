@@ -15,6 +15,7 @@ export const AUDIT_ACTIONS = [
   "report_generate",
   "report_revoke",
   "report_regenerate",
+  "checklist_attach",
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];

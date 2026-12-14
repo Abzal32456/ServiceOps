@@ -1,6 +1,8 @@
 # Generated or third-party
 node_modules
 .next
+.next-*
+tsconfig.next-test.json
 out
 coverage
 src/generated

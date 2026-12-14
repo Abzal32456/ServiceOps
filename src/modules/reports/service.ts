@@ -7,6 +7,7 @@ import { ConflictError, NotFoundError } from "@/platform/errors";
 import { assertCan } from "@/platform/rbac";
 import { parseId } from "@/platform/zod";
 import { record, type AuditSnapshot } from "@/modules/audit";
+import { reportChecklist } from "@/modules/checklists";
 import { PUBLIC_TOKEN_BYTES, publicToken, reportSnapshot, type ReportSnapshot, type ReportVersionView } from "./schema";
 
 type ReportRow = { id: string; version: number; publicToken: string; createdAt: Date; revokedAt: Date | null };
@@ -79,6 +80,7 @@ async function takeSnapshot(
     startedAt: order.startedAt.toISOString(),
     completedAt: order.completedAt.toISOString(),
     summary: order.completionSummary,
+    checklist: await reportChecklist(tx, ctx, workOrderId),
   };
 }
 

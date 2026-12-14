@@ -1,4 +1,5 @@
 import { ru } from "@/i18n/ru";
+import { ChecklistAnswers } from "@/components/checklists/checklist-answers";
 import { formatDateTime } from "@/lib/format";
 import type { ReportSnapshot } from "@/modules/reports";
 
@@ -37,6 +38,13 @@ export function ReportDocument({ snapshot }: { snapshot: ReportSnapshot }) {
           </div>
         ))}
       </dl>
+      {snapshot.checklist ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">{ru.report.checklist}</h2>
+          <p className="text-muted-foreground text-sm break-words">{snapshot.checklist.templateName}</p>
+          <ChecklistAnswers rows={snapshot.checklist.items} />
+        </section>
+      ) : null}
       <section className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">{ru.report.summary}</h2>
         <p className="break-words whitespace-pre-line">{snapshot.summary}</p>

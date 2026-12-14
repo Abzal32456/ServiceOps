@@ -14,8 +14,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | 4 | Assets + QR token + AuditLog infrastructure | 12 (9 if the QR image is deferred) | | 43 (40) | Accepted (QR image included) |
 | 5 | Work orders: create, list, detail, cancel, numbering, state machine | 14 | | 57 (54) | Accepted |
 | 6 | Assignment + technician "My jobs" (mobile layout) | 10 | | 67 (64) | Accepted |
-| 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | **Done, awaiting review** |
-| 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | |
+| 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | Accepted |
+| 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | **Done, awaiting review** |
 | -- | **Decision point:** live demo hosting (Fly/Railway + volume vs Cloudflare R2) | | | | |
 | 9 | Photos (Storage interface, upload, authorized download) | 12 | | ~103 | |
 | 10 | Completion rules (required checklist items, min photos) on top of slice 7 | 4 | | ~107 | |
@@ -37,6 +37,15 @@ Notes:
   be gated: disabled by an environment flag, or protected by an invite code, or limited to a first-run bootstrap.
   The demo organizations then come from `pnpm db:seed`.
 - Review before the same deployment: no login rate limiting or lockout (see Known gaps in slice 1).
+
+## Questions for customer interviews (ranked)
+
+1. **Reassignment of a job that is already `in_progress`.** Today it is forbidden (slice 7): the only way to hand over a started job is to
+   cancel it and create a new one. Does a dispatcher need to take a job from a technician who started it (ill, car broke down, shift ended)?
+   What happens to the work already done (the checklist answers, `started_at`)? This is question number one because it decides a state-machine
+   rule that every later slice builds on (checklist, photos, completion rules). Related debt: an inactive assignee who still holds work orders.
+
+The other hypotheses are listed in the "Assumptions and gaps" of each slice and are not ranked yet.
 
 ## Technical debt (accepted, not scheduled)
 
@@ -601,3 +610,119 @@ pnpm dev                                            # http://localhost:3000, APP
 10. "Выпустить новую ссылку": a new link with "Версия 2" works, the old one stays dead, and the earlier version is listed as revoked.
 11. Cancel and assign are refused for the completed job (the cancel form is gone; a direct API call gives 409).
 12. Create a second job, assign it, and as the dispatcher cancel it: the technician's list shows it as "Отменена" with "Выезжать не нужно" and no reason.
+
+## Slice 8: checklists (templates from the seed, attached to a work order, filled by the technician)
+
+Before the slice (review of slice 7):
+- **Tests of the auth module use the real scrypt: confirmed.** `auth/service.test.ts` creates its users through `signUp` and signs in through `login`;
+  `auth/password.test.ts` calls `hashPassword` / `verifyPassword` directly; `seed/demo-data.test.ts` runs `seedDemoData` with its default (real) hash
+  and logs every seeded user in. The placeholder hash exists in one place only, `seedDemoWorld()` in `tests/helpers.ts`, and no test file that uses
+  it calls `login`, `verifyPassword` or creates a session (checked with grep over all ten such files).
+- **Hostile paths on the public report page.** New `tests/public-report-http.test.ts` starts a real `next dev` (random port, its own build
+  directory `.next-test` and a throwaway tsconfig, so a running `pnpm dev` does not collide and `tsconfig.json` is not rewritten by Next) and requests
+  `/r/<script>alert(1)</script>`, `"><img src=x onerror=...>`, `<svg/onload=...>`, a `</script>` breakout, `%00`, a template-injection string, a line
+  separator and a raw unencoded path. Every one answers 404 with the no-store / no-referrer headers, and the decoded payload or its dangerous fragments
+  never appear in the body. What the framework does echo (the requested path in its payload) is percent-encoded; a payload with quotes but without angle
+  brackets appears as data inside a JSON string and is inert. The server is stopped by its process id (`taskkill /T` on Windows) in `afterAll`.
+  `next.config.ts` got two environment switches for this (`NEXT_DIST_DIR`, `NEXT_TSCONFIG`); the defaults change nothing.
+- **Interview question number one** (reassignment in `in_progress`) is in the new section "Questions for customer interviews" above.
+
+Goal: a dispatcher picks a checklist when creating a work order, the technician fills it in on a phone while the job is in progress (saved as they go),
+completion checks the required items, and the answers appear in the customer report. No template builder, no photos, no PDF.
+
+Done:
+- **Prisma** (migration `checklists`): `checklist_template` (`organization_id`, `name`, `items` jsonb, `archived_at`; unique (organization, name)) and
+  `checklist_result` (one per work order: `work_order_id` unique, `template_id` nullable (SET NULL), `template_name`, `items_snapshot`, `answers`,
+  `submitted_at`, `created_at`, `updated_at`). The result keeps its own copy of name and items; the template link only records the origin.
+- **Item schema** (`checklists/schema.ts`, Zod): `id` (`^[a-z][a-z0-9_]{0,39}$`), `label` (1-200), `type` `check | number | text`, `required`, `unit` (1-20, only for
+  `number`); 1 to 50 items per template, ids unique within the template. Answer limits: a number is finite and within +/-1e9, a text is at most 2000
+  characters (trimmed; an empty text means "no answer").
+- **Seed:** two templates per organization, "Плановое ТО холодильной установки" (9 items) and "Диагностика кондиционера" (8 items), matched by name
+  (a second run neither duplicates nor overwrites an edited one), validated with the schema before being written. **The content is invented, hypothesis,
+  verify via interviews** (which items, which units, which are really "required"). There is no UI to create or edit templates; the dispatcher only chooses.
+  An archived template cannot be chosen (the list shows active ones, and attaching one is 409 `template_archived`); there is no archive action yet either:
+  `archived_at` is set by hand in the database.
+- **Attaching** (`attachChecklist`, `setWorkOrderChecklist`, `PUT /api/work-orders/[id]/checklist`): at creation (`checklistTemplateId`, optional) the
+  checklist is created in the same transaction as the work order; a dispatcher or admin can attach or replace it later **only before work starts**
+  (`new`, `assigned`; otherwise 409 `checklist_locked`, also for completed and cancelled). Replacing resets the answers (there are none before start).
+  The same template again changes nothing and writes no audit. The work order row is locked (`SELECT ... FOR UPDATE`) while attaching, so a replacement
+  and a start cannot interleave: either the replacement lands before the start, or it is refused. There is no "remove the checklist" action (not asked for;
+  to be added when someone needs it).
+- **Snapshot:** later edits, archiving and even deletion of the template do not reach the work orders that already have a copy (tested by changing the
+  template rows directly in the database); a new work order picks up the edited template.
+- **Autosave** (`saveChecklistAnswers`, `PATCH /api/work-orders/[id]/checklist/answers`, body `{itemId: value}`): merged into the stored answers by item id;
+  `null` (or an empty text) clears an answer; validated against the type from the work order's own snapshot (`check` boolean, `number` finite number, `text` string
+  with the limit); an unknown id (including `__proto__`, `constructor`) or a wrong type rejects the whole patch with 400 and changes nothing. Only the assigned
+  technician (others of the same organization, other organizations, missing ids and work orders without a checklist: the same 404), only in `in_progress`
+  (before start and after completion or cancellation: 409 `invalid_status_transition`). Admin and dispatcher: 403. **Not audited** (it runs every few
+  seconds); `updated_at` is refreshed. It takes the work order row lock, so it cannot interleave with the completion. Conflicts between two devices are not
+  resolved: **the last write wins** (hypothesis, verify via interviews: do two people ever fill the same job at once?).
+- **Completion** (`completeWorkOrder`): with a checklist, every required item must be answered. Otherwise 409 `checklist_incomplete`, `fields.missing` lists the
+  ids of the unanswered items, and nothing changes (the check runs inside the completion transaction after it took the row lock, so the answers cannot move
+  under it). A `check` answered "no" and a number 0 count as answered. `submitted_at` is set in the same transaction. The `complete` audit record's before/after
+  carry a `checklist` block (template, item count, answers count, submitted time).
+- **Report:** `reportSnapshot` got an optional `checklist` ({templateName, items: [{label, type, required, unit, answer}]}, no item ids, no template id).
+  Version 1 and every regenerated version include the answers; reports created before this slice (no such key) still open and simply show no checklist.
+  `schemaVersion` stays 1 because the change is additive. The public page shows the checklist section (labels, answers, "-" for unanswered optional items).
+- **Audit:** `checklist_attach` (create or replace, before/after with template name and counts) and the `complete` record as above. Autosave is deliberately absent.
+- **UI:** the new-work-order form has an optional "Чек-лист" select; the card shows the checklist read-only for everyone (technician before and after the work,
+  dispatcher always) and a "Добавить/Сменить чек-лист" block for the dispatcher while the job has not started. The technician's screen for a started job is one
+  form: the checklist (items 48 px tall; "Да" / "Нет" buttons for checks, a decimal keypad for numbers, the unit next to the field) and the summary. Autosave: a
+  change is queued, sent after 300 ms (checks) or 800 ms (numbers, text), one request at a time, the indicator reads "Сохранение… / Сохранено". On a network
+  error the typed values stay in the form and in the queue and are retried every 5 s, when the connection returns, when a field loses focus and before
+  completion; a refusal by the server (not a network error) is shown and not retried. "Завершить" first flushes the queue (if that fails: "Чек-лист ещё не
+  сохранён..."), then completes; missing items are highlighted with "Обязательный пункт" and the form scrolls to the first. **This is not offline mode:** a
+  reload while offline loses the unsent values (hypothesis, verify via interviews: how often do technicians work without a signal, in basements and machine rooms).
+
+Tests (392 -> 460 in 27 files): `checklists/schema.test.ts` (item and input schemas), `checklists/service.test.ts` (templates and roles, creation with a template and its
+rollback, snapshot immutability, attach/replace and its limits, autosave rules and validation, completion rules, report content, public page HTML, races,
+isolation), seed tests (two templates per organization, idempotency, invalid template), `public-report-http.test.ts`. Highlights:
+- Isolation for every function: `listChecklistTemplates`, `getChecklist`, `setWorkOrderChecklist`, `saveChecklistAnswers`, and the in-transaction `attachChecklist`,
+  `submitChecklist`, `reportChecklist` (another organization gets the same 404, or null/nothing, and nothing is written).
+- Only the assigned technician writes; the second technician of the organization gets 404 and the row does not change; before start and after completion
+  (and cancellation) the write is a 409 and the row does not change.
+- Completion is blocked with the exact list of missing ids and leaves no report, no audit record and no `submitted_at`; the report contains the answers
+  (and no ids); the public page contains labels and answers and none of the item ids, template id, token or any UUID.
+- Rollback when an audit record fails (`checklist_attach`, `complete`, `report_generate`) and when the commit fails after the checklist was written.
+- Races on a real Postgres (row-lock `collide` helper): start vs replacement (one consistent outcome), autosave vs completion (an answer is in the
+  report exactly when its save succeeded, and the stored answers equal what the report froze), completion vs cancellation (a cancelled work order is never submitted).
+
+Assumptions and gaps (hypotheses: verify via interviews):
+- The two templates, their items, units and "required" flags are invented. A real company will want its own; a builder is the obvious next request.
+- "Required" means answered: a check answered "no" counts. A technician who cannot measure something has no "not applicable" choice yet.
+- No way to remove a checklist from a work order that has not started (only to replace it); no archive action for templates.
+- Numbers are plain: comma or dot accepted in the form, no ranges ("pressure must be between ..."), no validation against norms.
+- The checklist is shown to the customer in full, including items the technician left empty; whether a customer should see all of it is unverified.
+- Autosave is last-write-wins, per item; there is no history of answers and no "who changed what" (the checklist is audited only at attachment and completion).
+- A technician can open the checklist of a job before starting it (read-only preview); only the dispatcher's replacement is locked at start.
+
+Verification on 2026-12-14: `tsc --noEmit`, `eslint .`, `prettier --check .`, `pnpm build` clean. **Five consecutive full `vitest run`, 460 tests in 27 files green each time:
+123, 116, 116, 114 and 112 s** (slice 7 was about 86 s; the rise is the 68 new tests and about 10 s of starting `next dev` for the hostile-path test).
+By hand against the test database (seeded, then truncated; the dev database was not touched), a phone-sized (375 px) browser and HTTP: the dispatcher creates a
+work order with the template and sees the checklist; the technician starts, ticks, types numbers with a comma and a dot, and the indicator shows "Сохранено";
+with the network cut (fetch rejecting) the typed values stay on screen, the indicator reads "Не сохранено: нет связи...", and after the connection returns they
+are saved by themselves (checked in the database; no audit record for any autosave); completing with required items missing highlights exactly those items, filling
+them completes the job; the completed card shows the checklist read-only; the public `/r/<token>` page shows it without overflow. Routes: PUT by a technician 403,
+PATCH by a dispatcher 403, by the second technician 404, before start 409, replace after start 409 `checklist_locked`, unknown item 400, foreign Origin 403.
+
+## Manual walkthrough on the dev database (slice 8)
+
+```powershell
+docker compose up -d
+pnpm db:deploy        # applies the checklists migration
+pnpm db:seed          # adds the two templates to organizations that already exist; existing users and templates are untouched
+pnpm dev
+```
+
+1. **Dispatcher** (`dispatcher@sever-klimat.test`): Clients -> a location -> "Создать заявку". The form has a new select "Чек-лист" (without a checklist / Диагностика кондиционера /
+   Плановое ТО холодильной установки). Choose "Плановое ТО...", save. The card shows the checklist with dashes (nothing answered yet).
+2. On the card open "Сменить чек-лист", choose the other template, save: the list changes. Choose the first again. Assign Данияр Ахметов.
+3. **Technician** (`technician@sever-klimat.test`, 375 px width): "Мои заявки" -> the job -> "Начать работу". Now the screen is one form: the checklist and "Что сделано".
+   Tap "Да" on the first item, type `2,4` in "Давление всасывания": after a moment "Сохранено" appears. Reload the page: the answers are still there.
+4. Cut the connection (developer tools, Network, Offline), type a temperature: the indicator turns red ("Не сохранено: нет связи..."), the value stays. Restore the connection: within
+   5 seconds it says "Сохранено". (A reload while still offline would lose the unsent value: not offline mode.)
+5. Fill "Что сделано" and press "Завершить" with required items empty: those items turn red ("Обязательный пункт") and the form scrolls to the first. Fill them, complete.
+   The card is read-only and shows the checklist with the answers.
+6. **Dispatcher:** the same card shows the answers; "Скопировать ссылку", open the link in a private window: the report has a "Чек-лист" section with labels and answers (no ids).
+7. Replacing the checklist of a started or finished job is refused (the "Сменить чек-лист" block is gone; a direct PUT gives 409 `checklist_locked`).
+8. In the database, change the name or items of the template (`UPDATE checklist_template SET items = ...`): the work orders created before keep their copy; a new one picks up the change.

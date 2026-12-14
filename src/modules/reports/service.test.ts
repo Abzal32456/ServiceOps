@@ -117,6 +117,7 @@ describe("the report snapshot", () => {
       startedAt: orderRow.startedAt!.toISOString(),
       completedAt: orderRow.completedAt!.toISOString(),
       summary: "Заменён вентилятор конденсатора, система работает",
+      checklist: null, // this work order has no checklist
     });
     // The stored JSON itself has no other keys either (no ids, contacts, descriptions, tokens).
     expect(Object.keys(row!.snapshot as object).sort()).toEqual(Object.keys(snapshot).sort());

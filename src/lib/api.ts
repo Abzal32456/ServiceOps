@@ -2,7 +2,11 @@ export type ApiError = { code: string; fields?: Record<string, string[]> };
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError };
 
 /** Sends JSON to our own API and normalizes the response (client-side helper). */
-export async function sendJson<T>(method: "POST" | "PUT", url: string, body?: unknown): Promise<ApiResult<T>> {
+export async function sendJson<T>(
+  method: "POST" | "PUT" | "PATCH",
+  url: string,
+  body?: unknown,
+): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, {
       method,

@@ -14,7 +14,14 @@ const restrictedPaths = [
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores([".next/**", "node_modules/**", "src/generated/**", "next-env.d.ts"]),
+  globalIgnores([
+    ".next/**",
+    ".next-*/**",
+    "tsconfig.next-test.json",
+    "node_modules/**",
+    "src/generated/**",
+    "next-env.d.ts",
+  ]),
   {
     rules: {
       // CLAUDE.md rule 5: no `any` without an explanatory comment (disable inline with a reason).

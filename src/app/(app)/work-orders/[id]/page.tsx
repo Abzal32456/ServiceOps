@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ChecklistAnswers } from "@/components/checklists/checklist-answers";
+import { ExecutionForm } from "@/components/checklists/execution-form";
 import { DetailList } from "@/components/detail-list";
 import { EntityForm } from "@/components/forms/entity-form";
 import { buttonVariants } from "@/components/ui/button";
@@ -8,6 +10,7 @@ import { PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
 import { ru } from "@/i18n/ru";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { canChangeChecklist, getChecklist, listChecklistTemplates } from "@/modules/checklists";
 import { getCurrentOrganization } from "@/modules/organizations";
 import { canAssign, canTransition, getWorkOrder } from "@/modules/work-orders";
 import { listReports } from "@/modules/reports";
@@ -31,6 +34,12 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const reports = order.status === "completed" && can(auth, "report:manage") ? await listReports(auth, order.id) : null;
   const activeReport = reports?.find((version) => version.revokedAt === null) ?? null;
   const here = `/work-orders/${order.id}`;
+  const checklist = await getChecklist(auth, order.id);
+  const canEditChecklist = can(auth, "work_order:write") && canChangeChecklist(order.status);
+  const templates = canEditChecklist ? await listChecklistTemplates(auth) : [];
+  // The technician fills the checklist inside the completion form; everyone else (and the technician before and
+  // after the work) sees it read-only.
+  const executing = canExecute && order.status === "in_progress";
 
   return (
     <div className="flex flex-col gap-6">
@@ -134,17 +143,64 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
         </section>
       ) : null}
 
-      {canExecute && order.status === "in_progress" ? (
+      {executing ? (
         <section className="flex flex-col gap-3 rounded-lg border p-3">
           <h2 className="font-medium">{ru.workOrders.completeAction}</h2>
           <p className="text-muted-foreground text-sm">{ru.workOrders.completeHint}</p>
-          <EntityForm
-            endpoint={`/api/work-orders/${order.id}/complete`}
-            fields={[{ name: "summary", label: ru.workOrders.summaryField, type: "textarea" }]}
-            submitLabel={ru.workOrders.completeSubmit}
-            redirectTo={here}
+          <ExecutionForm
+            workOrderId={order.id}
+            checklist={
+              checklist
+                ? { templateName: checklist.templateName, items: checklist.items, answers: checklist.answers }
+                : null
+            }
           />
         </section>
+      ) : null}
+
+      {checklist && !executing ? (
+        <section className="flex flex-col gap-2 rounded-lg border p-3">
+          <h2 className="font-medium">{ru.checklist.title}</h2>
+          <p className="text-muted-foreground text-sm break-words">
+            {checklist.templateName}
+            {checklist.submittedAt ? ` · ${ru.checklist.submitted}` : ""}
+          </p>
+          <ChecklistAnswers
+            rows={checklist.items.map((item) => ({
+              label: item.label,
+              type: item.type,
+              unit: item.unit ?? null,
+              required: item.required,
+              answer: checklist.answers[item.id] ?? null,
+            }))}
+          />
+        </section>
+      ) : null}
+
+      {canEditChecklist && templates.length > 0 ? (
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {checklist ? ru.checklist.replace : ru.checklist.attach}
+          </summary>
+          <div className="mt-3 flex flex-col gap-3">
+            <p className="text-muted-foreground text-sm">{ru.checklist.attachHint}</p>
+            <EntityForm
+              endpoint={`/api/work-orders/${order.id}/checklist`}
+              method="PUT"
+              fields={[
+                {
+                  name: "templateId",
+                  label: ru.checklist.template,
+                  type: "select",
+                  options: templates.map((t) => ({ value: t.id, label: t.name })),
+                  defaultValue: checklist?.templateId ?? templates[0]?.id,
+                },
+              ]}
+              submitLabel={ru.checklist.attachSubmit}
+              redirectTo={here}
+            />
+          </div>
+        </details>
       ) : null}
 
       {reports ? (
