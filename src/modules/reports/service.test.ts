@@ -118,6 +118,7 @@ describe("the report snapshot", () => {
       completedAt: orderRow.completedAt!.toISOString(),
       summary: "Заменён вентилятор конденсатора, система работает",
       checklist: null, // this work order has no checklist
+      photos: [], // no photos were taken
     });
     // The stored JSON itself has no other keys either (no ids, contacts, descriptions, tokens).
     expect(Object.keys(row!.snapshot as object).sort()).toEqual(Object.keys(snapshot).sort());
@@ -235,7 +236,7 @@ describe("the public page HTML", () => {
     const order = await completedOrder();
     const [row] = await reportRows(order.id);
     const snapshot = await getPublicReport(row!.publicToken);
-    const html = renderToStaticMarkup(createElement(ReportDocument, { snapshot }));
+    const html = renderToStaticMarkup(createElement(ReportDocument, { snapshot, token: "test-token" }));
     for (const shown of [
       "Сеть Магнит",
       "Магазин на Абая",

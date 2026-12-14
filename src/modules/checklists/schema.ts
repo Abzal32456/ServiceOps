@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PHOTOS_PER_WORK_ORDER } from "@/modules/attachments";
 
 export const CHECKLIST_ITEM_TYPES = ["check", "number", "text"] as const;
 export type ChecklistItemType = (typeof CHECKLIST_ITEM_TYPES)[number];
@@ -47,6 +48,13 @@ export const checklistItems = z
 export const checklistTemplateInput = z.object({
   name: z.string().trim().min(3, "too_short").max(200, "too_long"),
   items: checklistItems,
+  /** Photos the technician must upload before the work order can be completed (0: none required). */
+  minPhotos: z
+    .number()
+    .int("invalid_number")
+    .min(0, "invalid_number")
+    .max(MAX_PHOTOS_PER_WORK_ORDER, "invalid_number")
+    .default(0),
 });
 export type ChecklistTemplateInput = z.input<typeof checklistTemplateInput>;
 
@@ -80,6 +88,8 @@ export type ChecklistView = {
   templateId: string | null;
   templateName: string;
   items: ChecklistItem[];
+  /** Photos required before completion (copied from the template, frozen with the items). */
+  minPhotos: number;
   answers: ChecklistAnswers;
   /** Set when the work order was completed; the checklist is read-only from then on. */
   submittedAt: Date | null;

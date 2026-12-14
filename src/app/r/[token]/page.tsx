@@ -15,5 +15,5 @@ export const metadata: Metadata = {
 export default async function PublicReportPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const snapshot = await orNotFound(getPublicReport(token));
-  return <ReportDocument snapshot={snapshot} />;
+  return <ReportDocument snapshot={snapshot} token={token} />;
 }

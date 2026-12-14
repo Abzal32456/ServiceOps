@@ -35,6 +35,11 @@ export const reportSnapshot = z.object({
    * The checklist with its answers, or null when the work order had none. Added after the first reports existed:
    * those have no such key, so it is optional (an additive change; `schemaVersion` stays 1).
    */
+  /**
+   * The photos of the work order (ids and captions), in upload order. The public page shows them through
+   * /r/[token]/photos/[id], which serves only ids listed here. Optional for reports made before photos existed.
+   */
+  photos: z.array(z.object({ id: z.uuid(), caption: z.string().nullable() })).optional(),
   checklist: z
     .object({
       templateName: z.string(),

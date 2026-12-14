@@ -16,6 +16,7 @@ export type SeedOrganizationSpec = {
 export const DEMO_CHECKLIST_TEMPLATES: ChecklistTemplateInput[] = [
   {
     name: "Плановое ТО холодильной установки",
+    minPhotos: 2,
     items: [
       { id: "visual_inspection", label: "Внешний осмотр установки, следов утечки нет", type: "check", required: true },
       { id: "condenser_cleaned", label: "Конденсатор очищен", type: "check", required: true },
@@ -30,6 +31,7 @@ export const DEMO_CHECKLIST_TEMPLATES: ChecklistTemplateInput[] = [
   },
   {
     name: "Диагностика кондиционера",
+    minPhotos: 1,
     items: [
       { id: "complaint", label: "Жалоба клиента (со слов)", type: "text", required: true },
       { id: "indoor_unit_checked", label: "Внутренний блок осмотрен, фильтры чистые", type: "check", required: true },
@@ -161,7 +163,7 @@ export async function seedDemoData(
       await db.checklistTemplate.upsert({
         where: { organizationId_name: { organizationId, name: parsed.name } },
         update: {},
-        create: { organizationId, name: parsed.name, items: parsed.items },
+        create: { organizationId, name: parsed.name, items: parsed.items, minPhotos: parsed.minPhotos },
       });
     }
 

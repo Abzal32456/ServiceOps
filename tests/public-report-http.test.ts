@@ -92,6 +92,24 @@ describe("public report page, hostile paths", () => {
     60_000,
   );
 
+  it("answers the photo route with the same bare 404 for every kind of failure, malformed percent-encoding included", async () => {
+    const id = "01a2756d-4561-737b-86c5-fb6ce0d366e8";
+    const paths = [
+      `/r/${"A".repeat(43)}/photos/${id}`, // well formed, unknown token
+      `/r/%zz/photos/${id}`, // broken percent-encoding in the token
+      `/r/${"A".repeat(43)}/photos/%zz`, // ... and in the photo id
+      `/r/${"A".repeat(43)}/photos/${encodeURIComponent("<script>alert(1)</script>")}`,
+      `/r/${"A".repeat(43)}/photos/..%2F..%2Fetc%2Fpasswd`,
+    ];
+    for (const path of paths) {
+      const response = await fetch(`${base}${path}`);
+      expect(response.status, path).toBe(404);
+      expect(await response.text(), path).toBe("Not found");
+      expect(response.headers.get("content-type"), path).toContain("text/plain");
+      expect(response.headers.get("cache-control"), path).toContain("no-store");
+    }
+  }, 60_000);
+
   it("also covers a raw (unencoded) path and a token-shaped path", async () => {
     for (const path of ["/r/<script>alert(1)</script>", `/r/${"A".repeat(43)}`]) {
       const response = await fetch(`${base}${path}`);

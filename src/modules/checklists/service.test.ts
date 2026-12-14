@@ -596,7 +596,7 @@ describe("completing a work order with a checklist", () => {
     await completeWorkOrder(tech1, order.id, { summary: "Работа выполнена полностью" });
     const [version] = await listReports(dispatcherA, order.id);
     const token = version!.url!.split("/r/")[1]!;
-    const html = renderToStaticMarkup(createElement(ReportDocument, { snapshot: await getPublicReport(token) }));
+    const html = renderToStaticMarkup(createElement(ReportDocument, { snapshot: await getPublicReport(token), token }));
 
     for (const shown of [
       "Чек-лист",
@@ -637,7 +637,9 @@ describe("completing a work order with a checklist", () => {
     await db.report.update({ where: { id: report!.id }, data: { snapshot: legacy as object } });
     const opened = await getPublicReport(report!.publicToken);
     expect(opened.checklist).toBeUndefined();
-    expect(renderToStaticMarkup(createElement(ReportDocument, { snapshot: opened }))).not.toContain("Чек-лист");
+    expect(
+      renderToStaticMarkup(createElement(ReportDocument, { snapshot: opened, token: "test-token" })),
+    ).not.toContain("Чек-лист");
   });
 
   it("after completion the checklist is read-only: no replacement, no answers, answers equal the report", async () => {
@@ -733,7 +735,7 @@ describe("isolation of the module's internal functions", () => {
 
     const attach = await rejection(db.$transaction((tx) => attachChecklist(tx, adminB, order.id, templateB)));
     expect(attach).toBeInstanceOf(NotFoundError);
-    expect(await db.$transaction((tx) => submitChecklist(tx, adminB, order.id))).toBeNull();
+    expect(await db.$transaction((tx) => submitChecklist(tx, adminB, order.id, 0))).toBeNull();
     expect(await db.$transaction((tx) => reportChecklist(tx, adminB, order.id))).toBeNull();
     expect(await row(order.id)).toEqual(before);
     // Their own organization does see it.

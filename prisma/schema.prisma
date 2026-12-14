@@ -44,6 +44,7 @@ model Organization {
   reports            Report[]
   checklistTemplates ChecklistTemplate[]
   checklistResults   ChecklistResult[]
+  attachments        Attachment[]
 
   @@map("organization")
 }
@@ -63,6 +64,7 @@ model User {
   sessions       Session[]
   auditLogs      AuditLog[]
   assignedOrders WorkOrder[]
+  uploads        Attachment[]
 
   @@index([organizationId, role])
   @@map("user")
@@ -225,6 +227,7 @@ model WorkOrder {
   assignee     User?            @relation(fields: [assigneeId], references: [id])
   reports      Report[]
   checklist    ChecklistResult?
+  attachments  Attachment[]
 
   @@unique([organizationId, number])
   @@index([organizationId, status, number])
@@ -266,6 +269,8 @@ model ChecklistTemplate {
   organizationId String    @map("organization_id") @db.Uuid
   name           String
   items          Json
+  // How many photos the technician must have uploaded before the work order can be completed (0 = none required).
+  minPhotos      Int       @default(0) @map("min_photos")
   archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -286,6 +291,8 @@ model ChecklistResult {
   templateId     String?   @map("template_id") @db.Uuid
   templateName   String    @map("template_name")
   itemsSnapshot  Json      @map("items_snapshot")
+  // Copy of the template's min_photos, frozen like the items.
+  minPhotos      Int       @default(0) @map("min_photos")
   answers        Json      @default("{}")
   submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -297,4 +304,29 @@ model ChecklistResult {
 
   @@index([organizationId, workOrderId])
   @@map("checklist_result")
+}
+
+// A photo of a work order. The bytes live in the storage (see platform/storage), under `storageKey` =
+// {organizationId}/{yyyy}/{uuid}: the file name the client sent never becomes part of a path. `contentType` is
+// decided by the server from the file's first bytes, never taken from the client. Rows are deleted together
+// with the user's "delete photo"; the file is removed afterwards (a failed removal leaves an orphan file, no link).
+model Attachment {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  workOrderId    String   @map("work_order_id") @db.Uuid
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  storageKey     String   @unique @map("storage_key")
+  contentType    String   @map("content_type")
+  sizeBytes      Int      @map("size_bytes")
+  // Cleaned of control characters and path parts; display only.
+  originalName   String?  @map("original_name")
+  caption        String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  workOrder    WorkOrder    @relation(fields: [workOrderId], references: [id])
+  uploadedBy   User         @relation(fields: [uploadedById], references: [id])
+
+  @@index([organizationId, workOrderId, createdAt])
+  @@map("attachment")
 }

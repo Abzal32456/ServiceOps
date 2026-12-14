@@ -10,6 +10,8 @@ import { PriorityBadge, StatusBadge } from "@/components/work-orders/badges";
 import { ru } from "@/i18n/ru";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { listPhotos } from "@/modules/attachments";
+import { PhotoGallery } from "@/components/photos/photo-gallery";
 import { canChangeChecklist, getChecklist, listChecklistTemplates } from "@/modules/checklists";
 import { getCurrentOrganization } from "@/modules/organizations";
 import { canAssign, canTransition, getWorkOrder } from "@/modules/work-orders";
@@ -35,6 +37,7 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
   const activeReport = reports?.find((version) => version.revokedAt === null) ?? null;
   const here = `/work-orders/${order.id}`;
   const checklist = await getChecklist(auth, order.id);
+  const photos = await listPhotos(auth, order.id);
   const canEditChecklist = can(auth, "work_order:write") && canChangeChecklist(order.status);
   const templates = canEditChecklist ? await listChecklistTemplates(auth) : [];
   // The technician fills the checklist inside the completion form; everyone else (and the technician before and
@@ -149,6 +152,8 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
           <p className="text-muted-foreground text-sm">{ru.workOrders.completeHint}</p>
           <ExecutionForm
             workOrderId={order.id}
+            photos={photos.map((photo) => ({ id: photo.id, caption: photo.caption }))}
+            minPhotos={checklist?.minPhotos ?? 0}
             checklist={
               checklist
                 ? { templateName: checklist.templateName, items: checklist.items, answers: checklist.answers }
@@ -173,6 +178,16 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               required: item.required,
               answer: checklist.answers[item.id] ?? null,
             }))}
+          />
+        </section>
+      ) : null}
+
+      {!executing && (photos.length > 0 || order.status === "completed") ? (
+        <section className="flex flex-col gap-2 rounded-lg border p-3">
+          <h2 className="font-medium">{ru.photos.title}</h2>
+          <PhotoGallery
+            photos={photos.map((photo) => ({ id: photo.id, caption: photo.caption }))}
+            basePath={`/api/work-orders/${order.id}/photos`}
           />
         </section>
       ) : null}

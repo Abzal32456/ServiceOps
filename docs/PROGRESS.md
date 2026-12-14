@@ -17,8 +17,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | 7 | **Simplified completion** (start, complete, no checklist/photos) + **plain HTML report `/r/[token]`** + copy link | ~10 | | ~77 (~74) | Accepted |
 | 8 | Checklist templates (two seeded, no builder) + technician fills checklist | 14 | | ~91 | **Done, awaiting review** |
 | -- | **Decision point:** live demo hosting (Fly/Railway + volume vs Cloudflare R2) | | | | |
-| 9 | Photos (Storage interface, upload, authorized download) | 12 | | ~103 | |
-| 10 | Completion rules (required checklist items, min photos) on top of slice 7 | 4 | | ~107 | |
+| 9 | Photos (Storage interface, upload, authorized download) + min photos on completion | 12 | | ~103 | **Done, awaiting review** |
+| 10 | Completion rules (required checklist items, min photos) on top of slice 7 | 4 | | ~107 | Already delivered: required items in slice 8, min photos in slice 9 (nothing left, to be removed from the plan) |
 | 11 | PDF report on top of the HTML report (bundled font, photos) | 12 | | ~119 | |
 | 12 | Demo hardening: seed data, asset history, README screenshots, smoke checklist, deploy | 8-12 | | ~130 | |
 
@@ -45,6 +45,11 @@ Notes:
    What happens to the work already done (the checklist answers, `started_at`)? This is question number one because it decides a state-machine
    rule that every later slice builds on (checklist, photos, completion rules). Related debt: an inactive assignee who still holds work orders.
 
+2. **Photos: how many, of what, and does the phone cooperate?** The seeded minimums (2 for planned maintenance, 1 for diagnostics) are invented. Ask
+   technicians what they photograph today (nameplate, before / after, the fault), how many, whether the customer wants them in the report, and
+   whether they would rather add photos after the visit from the gallery (the page forces the camera first, `capture="environment"`). Also: do
+   dispatchers ever need to delete or add a technician's photo (today only the assigned technician can, and only while `in_progress`)?
+
 The other hypotheses are listed in the "Assumptions and gaps" of each slice and are not ranked yet.
 
 ## Technical debt (accepted, not scheduled)
@@ -66,6 +71,21 @@ The other hypotheses are listed in the "Assumptions and gaps" of each slice and 
   with them. They cannot be assigned *to* an inactive user, but nothing moves them *away*: an `assigned` one can be reassigned, an
   `in_progress` one cannot (reassignment is refused, see slice 7) and can only be cancelled and re-created. Needs a decision when
   user management arrives: unassign on deactivation, a dispatcher alert, or reassignment of started jobs (verify via interviews).
+
+- **Photo files and the database can disagree (accepted).** A delete removes the row and the audit record in one transaction and the file
+  afterwards; if removing the file fails, an orphan file stays in the storage (logged, nothing links to it). A crash between the upload's `put`
+  and the row insert (process killed, not an exception) leaves the same kind of orphan. Needs a sweeper that lists the storage and removes
+  files older than a day that have no row (the key shape `{org}/{yyyy}/{uuid}` makes the listing cheap). Not worth building before real use.
+- **Metadata is stripped by the browser only.** The photo is re-encoded through a canvas on the phone, so EXIF (GPS, device, time) never leaves it
+  (verified, see slice 9). The server stores what it is sent after checking the magic bytes; a hand-made request can carry EXIF into the storage.
+  The server does not re-encode (no `sharp`, no new dependency). Acceptable while the only uploaders are the company's own technicians.
+- **Magic bytes prove the first bytes, not the whole file.** A polyglot (a valid JPEG header followed by other content) passes. It is never served
+  as anything but its detected image type, with `nosniff` and `Content-Security-Policy: sandbox`, so a browser will not execute it. A server-side
+  decode / re-encode would close this; same decision as above.
+- **Local disk storage does not fit a stateless host.** `LocalDiskStorage` keeps files under `data/uploads` (or `STORAGE_DIR`). The hosting decision
+  point after slice 8 must either give the app a persistent volume or add an S3-compatible `Storage` (the interface is three methods).
+- **`attachment.original_name` has no consumer.** The browser sends every file as `photo.jpg` after compression, and nothing displays the name. It
+  is stored (cleaned) because the slice asked for it; drop the column if it is still unused after the PDF slice.
 
 ## Slice 1: skeleton + authentication
 
@@ -726,3 +746,103 @@ pnpm dev
 6. **Dispatcher:** the same card shows the answers; "Скопировать ссылку", open the link in a private window: the report has a "Чек-лист" section with labels and answers (no ids).
 7. Replacing the checklist of a started or finished job is refused (the "Сменить чек-лист" block is gone; a direct PUT gives 409 `checklist_locked`).
 8. In the database, change the name or items of the template (`UPDATE checklist_template SET items = ...`): the work orders created before keep their copy; a new one picks up the change.
+
+## Slice 9: photos (storage, upload, authorized download, minimum on completion)
+
+Goal: the assigned technician takes photos on the phone while the job is in progress; they are shrunk in the browser, stored behind a `Storage`
+interface, shown only to people who may see the work order, listed in the frozen report and shown on the public report page; the checklist can demand
+a minimum number of photos before the job can be completed.
+
+Done:
+- **Prisma** (migration `attachments`): `attachment` (`organization_id`, `work_order_id`, `uploaded_by_id`, `storage_key` unique, `content_type`, `size_bytes`,
+  `original_name`, `caption`, `created_at`; index on organization + work order + created) and `min_photos integer not null default 0` on
+  `checklist_template` and `checklist_result` (copied into the snapshot, frozen with the items; a later template edit changes nothing).
+- **Storage** (`platform/storage.ts`): interface `put / get / delete` with `LocalDiskStorage` below `STORAGE_DIR` (default `data/uploads`, in `.gitignore`, outside
+  `public/`, so no file has a URL). A key is `{organizationId}/{yyyy}/{uuid}` and nothing else: the shape is checked on every call and the resolved path must stay
+  inside the root, so a made-up key cannot escape it. Writes go to a temporary file and are renamed (no half files under a real key). `setStorage` lets tests use a temp dir.
+- **Upload** (`POST /api/work-orders/[id]/photos`, multipart `file` + optional `caption`; `attachments/service.ts`): only the assigned technician and only in `in_progress`
+  (other roles 403; another technician, another organization or a missing work order the same 404; not started / completed 409 `invalid_status_transition`).
+  The type is decided from the first bytes (JPEG, PNG, WebP): anything else is 415 `unsupported_file_type`, whatever the name or Content-Type says; a text file called
+  `.jpg` is refused and a PNG called `.txt` is accepted. At most 10 MB (413 `file_too_large`; the body is cut off while it streams, `platform/body.ts`) and 20 photos per work
+  order (409 `photo_limit_reached`, re-checked under the row lock so two uploads racing for the last place cannot both win). The file name and the caption are cleaned
+  (last path component only, no control / invisible / bidi characters, no `<>"`, 100 / 200 characters); the name is display text and never part of a path.
+  Order: cheap refusals, then `put` of the file, then row + audit in one transaction; if the transaction fails for any reason the file is deleted again.
+- **Download** (`GET /api/work-orders/[id]/photos/[photoId]`): admin and dispatcher see any work order of their organization, a technician only their assigned one; everyone else
+  (second technician, other organization, wrong work order, malformed id, vanished file) gets the same 404. Headers: `Content-Type` from the detected type, `X-Content-Type-Options: nosniff`,
+  `Cache-Control: private, no-store`, `Content-Security-Policy: default-src 'none'; sandbox`.
+- **Delete** (`DELETE` on the same URL): assigned technician, `in_progress` only. Row and audit record in one transaction (under the work order row lock), then the file;
+  if the file cannot be removed the deletion stands and an orphan file stays (logged; debt above). After `completed` photos are read-only.
+- **Audit** (entity `work_order`): `photo_upload` and `photo_delete` with photo id, content type, size and photo count; never the file or its name.
+- **Completion** (`submitChecklist`, same transaction and lock as before): fewer photos than `min_photos` is 409 `photos_missing` with `fields.needed` and `fields.uploaded`
+  ("нужно / загружено"); together with unanswered required items it is `checklist_incomplete` carrying `missing`, `needed` and `uploaded`. Nothing changes on refusal.
+  Without a checklist there is no minimum. Seed: planned maintenance asks for 2 photos, diagnostics for 1 (invented, verify via interviews; the seed does not overwrite templates that already exist).
+- **Report:** the snapshot gets an optional `photos: [{id, caption}]` (upload order; schemaVersion stays 1, older reports have no key). `/r/[token]` shows them through
+  `GET /r/[token]/photos/[id]`, which checks the token (live, not revoked) **and** that the id is in that version's snapshot, then reads the file for the report's own
+  organization and work order. A revoked or unknown token, a malformed one, a photo of the same work order that is not in the snapshot, another work order's or organization's
+  photo, and a missing id all answer the same bare `404 Not found`.
+- **Phone side** (`components/photos/photo-uploader.tsx`, `lib/image-compress.ts`): `<input type="file" accept="image/*" capture="environment">`; the picture is decoded
+  (`createImageBitmap`, EXIF orientation applied to the pixels), drawn on a canvas at most 1600 px on the long side and exported as JPEG (quality 0.85). Uploads go one at a
+  time with an indicator ("Обработка…" / "Загрузка…"); a network failure shows "Не загрузилось", retries by itself every 5 s (five times), when the connection returns,
+  and by a "Повторить" button; a refusal by the server shows its reason with "Убрать". Completing waits for pending photos. The preview is the compressed file at a CSS size
+  (no server-side resizing, no `sharp`). Gallery of finished jobs and the public page use the same files.
+- **Dependencies:** none added.
+- **Dev server for a phone:** `pnpm dev:lan` (= `next dev -H 0.0.0.0`) and `DEV_ORIGINS` in `.env` (`allowedDevOrigins` in `next.config.ts`, dev only).
+
+Verification of the privacy claim (EXIF): in the browser I built a 4000 x 3000 JPEG that carries an EXIF block with a camera make, GPS latitude / longitude tags and a marker
+string, fed it to the real file input, and read back the bytes of the request body: the source file contained `Exif`, the marker and the make; the uploaded file (1600 x 1200,
+30 KB) contained none of them and no APP1 segment, and neither did the file in the storage. The same page also showed that `crypto.randomUUID` does not exist on a phone
+reaching the dev server over `http://<LAN address>` (not a secure context); the uploader does not use it.
+
+Verification on 2026-12-14: `tsc --noEmit`, `eslint .`, `prettier --check .`, `pnpm build` clean. **Five consecutive full `vitest run`, 514 tests in 31 files green each time: 134, 136, 130, 132 and 139 s**
+(460 -> 514 tests; slice 8 took 112-123 s). By hand against the test database (seeded, then truncated; the dev database got only the migration) in a 375 px browser and over HTTP:
+upload with preview, retry after a simulated network failure, delete, completion refused with "Нужно фото: 2, загружено: 1", completion, read-only afterwards (delete and upload 409), the public
+report with both photos, no horizontal overflow, 48 px controls; the photo URL by role: dispatcher, admin and the assigned technician 200; the second technician, another organization's admin and
+technician 404; anonymous 401; a text file called `.jpg` 415; 11 MB 413; `../` ids 404. The same upload also worked from `http://<LAN address>:3000` (the LAN address) with `pnpm dev:lan`.
+
+Tests: attachments schema (magic bytes, name and caption cleaning), storage (key shape, traversal), body limit, and the service (upload, limits, race for the last place, fake type,
+path-traversal names, roles, second technician, isolation, state rules, rollback on commit failure and on audit failure, storage failure, delete with a failing file removal,
+min photos incl. frozen snapshot, report snapshot, public route incl. revoked token, photo outside the snapshot and foreign ids, headers, audit trail).
+
+### Assumptions and gaps (slice 9)
+
+- Limits (10 MB, 20 photos, 1600 px, JPEG 0.85) and the seeded minimums are invented: **verify via interviews**. The client always sends JPEG; PNG and WebP are accepted by the server for other clients.
+- The camera-first `capture` attribute is a guess about how technicians work; whether Android and iOS open the camera or a chooser is checked by the user on real phones.
+- Only the assigned technician adds or removes photos, and only while the job is in progress; no dispatcher upload, no captions edit, no reordering, no thumbnails on the server.
+- On the public page the global `/r/*` header `Cache-Control: no-store` (next.config.ts) wins over the route's `private, no-store`; it is the stricter of the two.
+- A failed upload keeps its compressed file in memory only; a page reload while photos are still uploading loses them (same "not offline-first" stance as the checklist).
+- Upload and download are not rate-limited (same gap as login, see slice 1).
+
+## Manual walkthrough on the dev database (slice 9)
+
+```powershell
+docker compose up -d
+pnpm db:deploy        # applies the attachments migration
+pnpm dev
+```
+
+The seed does not overwrite templates that already exist, so give the existing ones a minimum once (psql, or any client):
+
+```sql
+UPDATE checklist_template SET min_photos = 2 WHERE name LIKE 'Плановое ТО%';
+UPDATE checklist_template SET min_photos = 1 WHERE name LIKE 'Диагностика%';
+```
+
+1. **Dispatcher:** create a work order with "Плановое ТО..." and assign `technician@sever-klimat.test`.
+2. **Technician** (375 px): open the job, "Начать работу". Under the checklist there is the "Фото" section: a caption field, "Добавить фото" and "Обязательных фото: 0 из 2".
+3. Add a photo (on a computer a file chooser opens): it shows "Обработка…", then "Загрузка…", then a preview with "Удалить"; the counter becomes 1 of 2.
+4. Answer the required checklist items and press "Завершить": the form says "Нужно фото: 2, загружено: 1". Add the second photo, complete.
+5. The finished card (technician and dispatcher) shows the photos read-only; there is no way to add or delete (a direct request gets 409).
+6. **Dispatcher:** copy the report link and open it in a private window: the "Фото" section shows both photos. Revoke the link: the page and a copied photo URL are both the same 404.
+7. Check the storage: `data/uploads/<organization id>/<year>/<uuid>` files of a few hundred KB at most, no names, nothing under `public/`.
+
+### Trying the camera on a real phone (local network)
+
+1. Phone and computer on the same Wi-Fi (not a guest network: those often isolate clients). On the computer run `ipconfig` and take the IPv4 address of the Wi-Fi adapter
+   (on this machine `<LAN address>`; `<virtual adapter>` is a virtual adapter, not that).
+2. In `.env` add `DEV_ORIGINS=192.168.0.*` (your address pattern). Leave `APP_URL` as it is: it only builds QR and report links, so a copied report link will say `localhost`;
+   to open that link on the phone too, set `APP_URL=http://<LAN address>:3000` for this session (and put it back: QR stickers use it).
+3. Start the server for the network: `pnpm dev:lan` (stop `pnpm dev` first, both use port 3000). The first time Windows asks to allow Node.js through the firewall: allow **private** networks only.
+4. On the phone open `http://<LAN address>:3000`, sign in as the technician and open the started job. If the page loads but nothing reacts to taps, `DEV_ORIGINS` does not match the address.
+5. Things to look at: does "Добавить фото" open the camera (Android Chrome) or the camera / library chooser (iOS Safari); is the photo upright; the time from shutter to "preview shown"
+   (the shrinking happens on the phone); switch on airplane mode before adding one: it must say "Не загрузилось ... нет связи, пробуем снова…" and upload by itself after you switch it off.
+6. Look at what was stored: the file under `data/uploads/...` is a few hundred KB; copy it, add `.jpg`, open its properties: no camera model, no location.

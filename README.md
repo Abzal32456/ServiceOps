@@ -48,6 +48,7 @@ Re-running the seed leaves existing users and their passwords untouched. Demo lo
 | Command | What it does |
 |---|---|
 | `pnpm dev` / `pnpm build` / `pnpm start` | Next.js dev server / production build / production server |
+| `pnpm dev:lan` | Dev server reachable from a phone on the local network (`next dev -H 0.0.0.0`); set `DEV_ORIGINS` in `.env`, see docs/PROGRESS.md (slice 9) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm lint` | ESLint (including the module-boundary rule) and `prettier --check` |
 | `pnpm format` | `prettier --write` (printWidth 120, LF; `.prettierignore` skips generated code, migrations and the hand-written docs) |

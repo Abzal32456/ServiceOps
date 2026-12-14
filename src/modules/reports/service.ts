@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
@@ -7,6 +8,7 @@ import { ConflictError, NotFoundError } from "@/platform/errors";
 import { assertCan } from "@/platform/rbac";
 import { parseId } from "@/platform/zod";
 import { record, type AuditSnapshot } from "@/modules/audit";
+import { readPhotoFile, reportPhotos, type PhotoFile } from "@/modules/attachments";
 import { reportChecklist } from "@/modules/checklists";
 import { PUBLIC_TOKEN_BYTES, publicToken, reportSnapshot, type ReportSnapshot, type ReportVersionView } from "./schema";
 
@@ -81,6 +83,7 @@ async function takeSnapshot(
     completedAt: order.completedAt.toISOString(),
     summary: order.completionSummary,
     checklist: await reportChecklist(tx, ctx, workOrderId),
+    photos: await reportPhotos(tx, ctx, workOrderId),
   };
 }
 
@@ -195,4 +198,23 @@ export async function getPublicReport(rawToken: string): Promise<ReportSnapshot>
   });
   if (!row) throw new NotFoundError();
   return reportSnapshot.parse(row.snapshot);
+}
+
+/**
+ * A photo of the public report page. The token is the credential, and the photo must be one the frozen snapshot of
+ * this very report version lists: a revoked or unknown token, a malformed one, a photo of the same work order that is
+ * not in the snapshot, another work order's photo and a missing id are all the same NotFoundError.
+ */
+export async function getPublicReportPhoto(rawToken: string, rawPhotoId: string): Promise<PhotoFile> {
+  const parsed = publicToken.safeParse(rawToken);
+  const photoId = z.uuid().safeParse(rawPhotoId);
+  if (!parsed.success || !photoId.success) throw new NotFoundError();
+  const row = await db.report.findFirst({
+    where: { publicToken: parsed.data, revokedAt: null },
+    select: { organizationId: true, workOrderId: true, snapshot: true },
+  });
+  if (!row) throw new NotFoundError();
+  const snapshot = reportSnapshot.parse(row.snapshot);
+  if (!snapshot.photos?.some((photo) => photo.id === photoId.data)) throw new NotFoundError();
+  return readPhotoFile(row.organizationId, row.workOrderId, photoId.data);
 }

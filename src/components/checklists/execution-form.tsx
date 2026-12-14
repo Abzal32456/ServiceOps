@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhotoUploader, type PhotoProgress } from "@/components/photos/photo-uploader";
 import { Textarea } from "@/components/ui/textarea";
 import { errorMessage, ru } from "@/i18n/ru";
 import { sendJson, type ApiError } from "@/lib/api";
@@ -40,8 +41,13 @@ function parseNumber(raw: string): number | null | undefined {
 export function ExecutionForm({
   workOrderId,
   checklist,
+  photos,
+  minPhotos,
 }: {
   workOrderId: string;
+  photos: { id: string; caption: string | null }[];
+  /** Photos the checklist's template asks for before completion (0 when there is no checklist). */
+  minPhotos: number;
   checklist: { templateName: string; items: Item[]; answers: Record<string, boolean | number | string> } | null;
 }) {
   const router = useRouter();
@@ -56,6 +62,7 @@ export function ExecutionForm({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [photoProgress, setPhotoProgress] = useState<PhotoProgress>({ uploaded: photos.length, pending: 0 });
 
   // Unsent changes: the latest value per item (a newer change to the same item replaces the older one).
   const unsent = useRef(new Map<string, Value>());
@@ -160,6 +167,12 @@ export function ExecutionForm({
       setSubmitting(false);
       return;
     }
+    // A photo that is still on its way (or failed) must not be lost by completing the work order.
+    if (photoProgress.pending > 0) {
+      setFormError(ru.photos.busy);
+      setSubmitting(false);
+      return;
+    }
     // Everything typed must reach the server before the checklist is judged complete.
     if (!(await flush())) {
       setFormError(ru.checklist.notSavedYet);
@@ -176,8 +189,16 @@ export function ExecutionForm({
     if (code === "checklist_incomplete") {
       const missing = fields?.["missing"] ?? [];
       setItemErrors(Object.fromEntries(missing.map((id) => [id, ru.checklist.requiredItem])));
-      setFormError(ru.checklist.missing);
+      setFormError(
+        fields?.["needed"]
+          ? `${ru.checklist.missing}. ${ru.photos.missingOnComplete(fields["needed"][0] ?? "", fields["uploaded"]?.[0] ?? "0")}`
+          : ru.checklist.missing,
+      );
       document.getElementById(`item-${missing[0] ?? ""}`)?.scrollIntoView({ block: "center" });
+    } else if (code === "photos_missing") {
+      setFormError(
+        ru.photos.missingOnComplete(fields?.["needed"]?.[0] ?? String(minPhotos), fields?.["uploaded"]?.[0] ?? "0"),
+      );
     } else if (fields?.["summary"]) {
       setSummaryError(errorMessage(fields["summary"][0]));
     } else {
@@ -280,6 +301,18 @@ export function ExecutionForm({
             );
           })}
         </section>
+      ) : null}
+
+      <PhotoUploader workOrderId={workOrderId} initial={photos} onProgress={setPhotoProgress} />
+      {minPhotos > 0 ? (
+        <p
+          className={cn(
+            "text-sm",
+            photoProgress.uploaded >= minPhotos ? "text-muted-foreground" : "text-foreground font-medium",
+          )}
+        >
+          {ru.photos.required(Math.min(photoProgress.uploaded, minPhotos), minPhotos)}
+        </p>
       ) : null}
 
       <div className="flex flex-col gap-1.5">

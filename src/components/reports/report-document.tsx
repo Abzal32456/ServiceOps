@@ -1,4 +1,5 @@
 import { ru } from "@/i18n/ru";
+import { PhotoGallery } from "@/components/photos/photo-gallery";
 import { ChecklistAnswers } from "@/components/checklists/checklist-answers";
 import { formatDateTime } from "@/lib/format";
 import type { ReportSnapshot } from "@/modules/reports";
@@ -7,7 +8,7 @@ import type { ReportSnapshot } from "@/modules/reports";
  * The customer-facing report. It renders the frozen snapshot and nothing else, so what the page can show is
  * limited by the snapshot's fields (see reportSnapshot): no ids, no contacts, no internal notes.
  */
-export function ReportDocument({ snapshot }: { snapshot: ReportSnapshot }) {
+export function ReportDocument({ snapshot, token }: { snapshot: ReportSnapshot; token: string }) {
   const { organization, workOrder, customer, location, asset, executor } = snapshot;
   const zone = organization.timezone;
   const rows: { label: string; value: string }[] = [
@@ -43,6 +44,12 @@ export function ReportDocument({ snapshot }: { snapshot: ReportSnapshot }) {
           <h2 className="text-lg font-semibold">{ru.report.checklist}</h2>
           <p className="text-muted-foreground text-sm break-words">{snapshot.checklist.templateName}</p>
           <ChecklistAnswers rows={snapshot.checklist.items} />
+        </section>
+      ) : null}
+      {snapshot.photos && snapshot.photos.length > 0 ? (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">{ru.photos.title}</h2>
+          <PhotoGallery photos={snapshot.photos} basePath={`/r/${encodeURIComponent(token)}/photos`} />
         </section>
       ) : null}
       <section className="flex flex-col gap-2">

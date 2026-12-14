@@ -5,7 +5,7 @@ import { createPasswordSource, DEMO_ORGANIZATIONS, seedDemoData } from "@/seed/d
 
 export async function resetDatabase(): Promise<void> {
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "audit_log", "report", "checklist_result", "checklist_template", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "audit_log", "report", "attachment", "checklist_result", "checklist_template", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
   );
 }
 
@@ -79,7 +79,7 @@ export async function installFailureTrigger(
 
 export async function dropFailureTriggers(): Promise<void> {
   await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_audit ON audit_log");
-  for (const table of ["asset", "work_order", "report", "checklist_result"]) {
+  for (const table of ["asset", "work_order", "report", "checklist_result", "attachment"]) {
     await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_fail_commit ON "${table}"`);
   }
   await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_fail()");

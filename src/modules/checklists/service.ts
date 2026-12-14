@@ -35,6 +35,7 @@ function toView(row: ResultRow): ChecklistView {
     templateId: row.templateId,
     templateName: row.templateName,
     items: parseItems(row.itemsSnapshot),
+    minPhotos: row.minPhotos,
     answers: parseAnswers(row.answers),
     submittedAt: row.submittedAt,
     updatedAt: row.updatedAt,
@@ -47,6 +48,7 @@ function auditShape(row: ResultRow): AuditSnapshot {
     checklistTemplateId: row.templateId,
     checklistTemplateName: row.templateName,
     checklistItemCount: parseItems(row.itemsSnapshot).length,
+    checklistMinPhotos: row.minPhotos,
     checklistAnswered: Object.keys(parseAnswers(row.answers)).length,
     checklistSubmittedAt: row.submittedAt ? row.submittedAt.toISOString() : null,
   };
@@ -109,6 +111,7 @@ export async function attachChecklist(
     templateId: template.id,
     templateName: template.name,
     itemsSnapshot: toJson(parseItems(template.items)),
+    minPhotos: template.minPhotos,
     answers: {},
     submittedAt: null,
   };
@@ -218,13 +221,16 @@ export async function saveChecklistAnswers(
 /**
  * Called by the completion of a work order, inside its transaction and after it took the work order row: every
  * required item must be answered (409 `checklist_incomplete`, `fields.missing` lists the ids of the unanswered
- * ones, and the whole completion rolls back), then `submittedAt` is set. Returns the audit shapes for the
+ * ones, and the whole completion rolls back) and at least `minPhotos` photos must be uploaded (`photoCount`, counted
+ * by the caller under the same lock): 409 `photos_missing`, or `checklist_incomplete` when items are missing too,
+ * with `fields.needed` and `fields.uploaded` holding the two numbers. Then `submittedAt` is set. Returns the audit shapes for the
  * completion record, or null when the work order has no checklist.
  */
 export async function submitChecklist(
   tx: Prisma.TransactionClient,
   ctx: AuthContext,
   workOrderId: string,
+  photoCount: number,
 ): Promise<{ before: AuditSnapshot; after: AuditSnapshot } | null> {
   const row = await tx.checklistResult.findFirst({ where: { workOrderId, organizationId: ctx.organizationId } });
   if (!row) return null;
@@ -232,7 +238,13 @@ export async function submitChecklist(
   const missing = parseItems(row.itemsSnapshot)
     .filter((item) => item.required && !Object.hasOwn(answers, item.id))
     .map((item) => item.id);
-  if (missing.length > 0) throw new ConflictError("checklist_incomplete", { missing });
+  const photosShort = photoCount < row.minPhotos;
+  if (missing.length > 0 || photosShort) {
+    const fields: FieldErrors = {};
+    if (missing.length > 0) fields["missing"] = missing;
+    if (photosShort) Object.assign(fields, { needed: [String(row.minPhotos)], uploaded: [String(photoCount)] });
+    throw new ConflictError(missing.length > 0 ? "checklist_incomplete" : "photos_missing", fields);
+  }
   const saved = await tx.checklistResult.update({ where: { id: row.id }, data: { submittedAt: new Date() } });
   return { before: auditShape(row), after: auditShape(saved) };
 }

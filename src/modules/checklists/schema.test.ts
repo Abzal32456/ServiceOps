@@ -68,6 +68,16 @@ describe("checklist items schema", () => {
     expect(checklistTemplateInput.safeParse({ name: "Плановое ТО", items: [item("a")] }).success).toBe(true);
   });
 
+  it("minPhotos defaults to 0 and is a whole number from 0 to 20", () => {
+    const base = { name: "Плановое ТО", items: [item("a")] };
+    expect(checklistTemplateInput.parse(base).minPhotos).toBe(0);
+    for (const ok of [0, 1, 20])
+      expect(checklistTemplateInput.safeParse({ ...base, minPhotos: ok }).success).toBe(true);
+    for (const bad of [-1, 21, 1.5, "2", null]) {
+      expect(checklistTemplateInput.safeParse({ ...base, minPhotos: bad }).success, String(bad)).toBe(false);
+    }
+  });
+
   it("the seeded demo templates satisfy the schema, with two templates per organization", () => {
     expect(DEMO_CHECKLIST_TEMPLATES).toHaveLength(2);
     for (const template of DEMO_CHECKLIST_TEMPLATES) {

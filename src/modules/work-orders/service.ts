@@ -9,6 +9,7 @@ import { containsText } from "@/platform/search";
 import { parseId } from "@/platform/zod";
 import { getAsset } from "@/modules/assets";
 import { record, type AuditSnapshot } from "@/modules/audit";
+import { countPhotos } from "@/modules/attachments";
 import { attachChecklist, submitChecklist } from "@/modules/checklists";
 import { getLocation } from "@/modules/locations";
 import { createReportVersion } from "@/modules/reports";
@@ -439,7 +440,8 @@ export async function startWorkOrder(ctx: AuthContext, id: string): Promise<Work
  * transaction the first version of the customer report is created (a snapshot of the facts at this moment), so a
  * completed work order always has a report. `completed` is terminal: nothing changes the work order afterwards.
  * Conditional update on status and assignee; the loser of a race (a cancellation, a double tap) gets a 409.
- * With a checklist, every required item must be answered (409 `checklist_incomplete` listing the missing item ids,
+ * With a checklist, every required item must be answered and its minimum of photos uploaded (409
+ * `checklist_incomplete` listing the missing item ids, or `photos_missing` with the numbers needed and uploaded;
  * nothing changes) and the checklist is submitted in the same transaction; its answers go into the report.
  */
 export async function completeWorkOrder(ctx: AuthContext, id: string, rawInput: unknown): Promise<WorkOrderView> {
@@ -465,7 +467,7 @@ export async function completeWorkOrder(ctx: AuthContext, id: string, rawInput: 
       select: ROW_SELECT,
     });
     // Takes the answers as they are now: the autosave of the same work order is locked out by our row lock.
-    const checklist = await submitChecklist(tx, ctx, existing.id);
+    const checklist = await submitChecklist(tx, ctx, existing.id, await countPhotos(tx, ctx, existing.id));
     await record(tx, ctx, {
       entityType: "work_order",
       entityId: existing.id,

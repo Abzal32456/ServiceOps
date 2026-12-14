@@ -7,6 +7,12 @@ const nextConfig: NextConfig = {
   distDir: process.env["NEXT_DIST_DIR"] ?? ".next",
   // Next rewrites tsconfig.json when distDir changes; the test server gets a throwaway copy that extends the real one.
   typescript: { tsconfigPath: process.env["NEXT_TSCONFIG"] ?? "tsconfig.json" },
+  // Open the dev server to a phone on the local network: DEV_ORIGINS=192.168.0.* (comma-separated; see README).
+  // Without it Next blocks the dev assets for any host but localhost. Only affects `next dev`.
+  allowedDevOrigins: (process.env["DEV_ORIGINS"] ?? "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   // Keep `next dev` from generating AGENTS.md into the repo (project rules live in CLAUDE.md).
   agentRules: false,
   experimental: { agentUpgrade: false },

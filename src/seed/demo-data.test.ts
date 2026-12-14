@@ -136,6 +136,8 @@ describe("seedDemoData", () => {
       });
       expect(templates.map((t) => t.name)).toEqual(names);
       expect(templates.every((t) => t.archivedAt === null)).toBe(true);
+      // Invented numbers (verify via interviews): the planned maintenance asks for two photos, diagnostics for one.
+      expect(templates.map((t) => t.minPhotos)).toEqual([1, 2]);
     }
     expect(await db.checklistTemplate.count()).toBe(4);
 
