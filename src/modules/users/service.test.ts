@@ -121,11 +121,13 @@ describe("technicians for assignment", () => {
     const inactive = await db.user.update({ where: { email: t2! }, data: { isActive: false } });
     const foreign = await db.user.findUniqueOrThrow({ where: { email: technicianEmails(world.orgB)[0]! } });
     const errors = await Promise.all(
-      [inactive.id, foreign.id, dispatcherA.userId, adminA.userId, "019a0000-0000-7000-8000-000000000000", "oops"].map((id) =>
-        getAssignableTechnician(adminA, id).catch((e: unknown) => e),
+      [inactive.id, foreign.id, dispatcherA.userId, adminA.userId, "019a0000-0000-7000-8000-000000000000", "oops"].map(
+        (id) => getAssignableTechnician(adminA, id).catch((e: unknown) => e),
       ),
     );
     for (const error of errors) expect(error).toBeInstanceOf(NotFoundError);
-    expect(new Set(errors.map((e) => JSON.stringify([(e as Error).message, (e as { code?: string }).code]))).size).toBe(1);
+    expect(new Set(errors.map((e) => JSON.stringify([(e as Error).message, (e as { code?: string }).code]))).size).toBe(
+      1,
+    );
   });
 });

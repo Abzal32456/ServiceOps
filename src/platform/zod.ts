@@ -15,8 +15,7 @@ export const shortMessage = (tooShort = "too_short") => ({
 });
 
 /** Required, trimmed text with length bounds. */
-export const requiredText = (min: number, max: number) =>
-  text().trim().min(min, shortMessage()).max(max, "too_long");
+export const requiredText = (min: number, max: number) => text().trim().min(min, shortMessage()).max(max, "too_long");
 
 /** Optional text: missing, null and "" all become null, so forms can send empty inputs. */
 export const optionalText = (max: number) =>

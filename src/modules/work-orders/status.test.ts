@@ -22,7 +22,8 @@ const ALLOWED: ReadonlyArray<readonly [WorkOrderStatusValue, WorkOrderStatusValu
   ["assigned", "cancelled"],
   ["in_progress", "cancelled"],
 ];
-const allowed = (from: WorkOrderStatusValue, to: WorkOrderStatusValue) => ALLOWED.some(([f, t]) => f === from && t === to);
+const allowed = (from: WorkOrderStatusValue, to: WorkOrderStatusValue) =>
+  ALLOWED.some(([f, t]) => f === from && t === to);
 
 describe("work order status machine", () => {
   it("knows exactly the statuses of the database enum", () => {

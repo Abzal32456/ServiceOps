@@ -7,8 +7,7 @@ import nextTs from "eslint-config-next/typescript";
 const restrictedPaths = [
   {
     name: "cn",
-    message:
-      "Import { cn } from '@/lib/utils' instead, and remove the 'cn' package (pnpm remove cn). See ADR 0001.",
+    message: "Import { cn } from '@/lib/utils' instead, and remove the 'cn' package (pnpm remove cn). See ADR 0001.",
   },
 ];
 

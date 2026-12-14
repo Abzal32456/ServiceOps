@@ -35,9 +35,7 @@ describe("signUp", () => {
   });
 
   it("returns per-field validation codes for bad input", async () => {
-    const error = await signUp({ ...validInput, email: "nope", password: "short" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await signUp({ ...validInput, email: "nope", password: "short" }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ValidationError);
     expect((error as ValidationError).fields).toMatchObject({
       email: ["invalid_email"],
@@ -45,7 +43,7 @@ describe("signUp", () => {
     });
   });
 
-  it("reports missing fields with the stable code \"required\"", async () => {
+  it('reports missing fields with the stable code "required"', async () => {
     const error = await signUp({}).catch((e: unknown) => e);
     expect((error as ValidationError).fields).toMatchObject({
       organizationName: ["required"],
@@ -73,16 +71,10 @@ describe("login", () => {
 
   it("gives the same error for wrong password, unknown email and inactive user", async () => {
     const org = await createOrg("Acme");
-    const wrongPassword = await login({ email: org.email, password: "wrong-password" }).catch(
-      (e: unknown) => e,
-    );
-    const unknownEmail = await login({ email: "ghost@acme.test", password: "whatever-pass" }).catch(
-      (e: unknown) => e,
-    );
+    const wrongPassword = await login({ email: org.email, password: "wrong-password" }).catch((e: unknown) => e);
+    const unknownEmail = await login({ email: "ghost@acme.test", password: "whatever-pass" }).catch((e: unknown) => e);
     await db.user.update({ where: { id: org.auth.userId }, data: { isActive: false } });
-    const inactive = await login({ email: org.email, password: org.password }).catch(
-      (e: unknown) => e,
-    );
+    const inactive = await login({ email: org.email, password: org.password }).catch((e: unknown) => e);
 
     for (const error of [wrongPassword, unknownEmail, inactive]) {
       expect(error).toBeInstanceOf(UnauthorizedError);

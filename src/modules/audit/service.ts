@@ -28,11 +28,7 @@ function toJson(snapshot: AuditSnapshot | null): Prisma.InputJsonValue | typeof 
  * either both are committed or neither is. This is the only function that writes `audit_log`; the table
  * is append-only in code (ESLint forbids update/delete on it) and there is deliberately no read API yet.
  */
-export async function record(
-  tx: Prisma.TransactionClient,
-  ctx: AuthContext,
-  entry: AuditEntryInput,
-): Promise<void> {
+export async function record(tx: Prisma.TransactionClient, ctx: AuthContext, entry: AuditEntryInput): Promise<void> {
   const { entityType, entityId, action } = parseWith(auditEntry, entry);
   await tx.auditLog.create({
     data: {

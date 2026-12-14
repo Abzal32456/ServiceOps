@@ -100,11 +100,7 @@ export async function createLocation(ctx: AuthContext, rawInput: unknown): Promi
   );
 }
 
-export async function updateLocation(
-  ctx: AuthContext,
-  id: string,
-  rawInput: unknown,
-): Promise<LocationView> {
+export async function updateLocation(ctx: AuthContext, id: string, rawInput: unknown): Promise<LocationView> {
   assertCan(ctx, "location:write");
   const input = parseWith(locationUpdateInput, rawInput);
   const existing = await findOwned(ctx, id);

@@ -42,7 +42,11 @@ beforeEach(async () => {
 
 afterEach(dropFailureTriggers);
 
-const input = (locationId: string, title: string, extra: Record<string, unknown> = {}) => ({ locationId, title, ...extra });
+const input = (locationId: string, title: string, extra: Record<string, unknown> = {}) => ({
+  locationId,
+  title,
+  ...extra,
+});
 const make = (ctx: AuthContext, locationId: string, title: string, extra = {}) =>
   createWorkOrder(ctx, input(locationId, title, extra));
 const titles = async (ctx: AuthContext, query = {}) => (await listWorkOrders(ctx, query)).items.map((w) => w.title);
@@ -234,9 +238,7 @@ describe("the location and asset of a work order", () => {
 
 describe("work order numbering is atomic", () => {
   it("gives 20 parallel creations 20 unique numbers, without gaps or duplicates", async () => {
-    const results = await Promise.all(
-      Array.from({ length: 20 }, (_, i) => make(adminA, locationA, `Заявка ${i + 1}`)),
-    );
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => make(adminA, locationA, `Заявка ${i + 1}`)));
     const assigned = results.map((r) => Number(r.number.slice(3))).sort((a, b) => a - b);
     expect(assigned).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     expect(new Set(results.map((r) => r.number)).size).toBe(20);
@@ -549,7 +551,8 @@ describe("archiving is blocked by open work orders (ADR 0003: no cascade)", () =
           address: "г. Алматы, ул. Абая 1",
         })
       ).id;
-      const asset = (await createAsset(adminA, { locationId: location, name: `Агрегат ${status}`, category: "hvac" })).id;
+      const asset = (await createAsset(adminA, { locationId: location, name: `Агрегат ${status}`, category: "hvac" }))
+        .id;
       const order = await make(adminA, location, `Заявка ${status}`, { assetId: asset });
       await setStatus(order.id, status);
       const blocks = (OPEN_STATUSES as readonly string[]).includes(status);

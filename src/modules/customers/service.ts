@@ -7,12 +7,7 @@ import { toPage, type Page } from "@/platform/pagination";
 import { assertCan } from "@/platform/rbac";
 import { containsText } from "@/platform/search";
 import { parseId } from "@/platform/zod";
-import {
-  customerInput,
-  customerListQuery,
-  type CustomerListQuery,
-  type CustomerView,
-} from "./schema";
+import { customerInput, customerListQuery, type CustomerListQuery, type CustomerView } from "./schema";
 
 const VIEW_SELECT = {
   id: true,
@@ -74,11 +69,7 @@ export async function createCustomer(ctx: AuthContext, rawInput: unknown): Promi
   });
 }
 
-export async function updateCustomer(
-  ctx: AuthContext,
-  id: string,
-  rawInput: unknown,
-): Promise<CustomerView> {
+export async function updateCustomer(ctx: AuthContext, id: string, rawInput: unknown): Promise<CustomerView> {
   assertCan(ctx, "customer:write");
   const input = parseWith(customerInput, rawInput);
   const existing = await findOwned(ctx, id);

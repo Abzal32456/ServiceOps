@@ -29,7 +29,11 @@ export default async function CustomersPage({
       <ListControls basePath="/customers" params={params} />
       {page.items.length === 0 ? (
         <p className="text-muted-foreground py-6 text-center">
-          {params.q ? ru.common.empty : params.status === "archived" ? ru.customers.emptyArchived : ru.customers.emptyActive}
+          {params.q
+            ? ru.common.empty
+            : params.status === "archived"
+              ? ru.customers.emptyArchived
+              : ru.customers.emptyActive}
         </p>
       ) : (
         <ul className="divide-y rounded-lg border">

@@ -66,7 +66,9 @@ describe("asset permissions", () => {
     await expect(getAssetByQrToken(technicianA, asset.qrToken)).resolves.toMatchObject({ id: asset.id });
 
     await expect(make(technicianA, locationA, "Nope")).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(updateAsset(technicianA, asset.id, { name: "Nope", category: "other" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(updateAsset(technicianA, asset.id, { name: "Nope", category: "other" })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
     await expect(archiveAsset(technicianA, asset.id)).rejects.toBeInstanceOf(ForbiddenError);
     await expect(restoreAsset(technicianA, asset.id)).rejects.toBeInstanceOf(ForbiddenError);
     expect(await db.asset.count()).toBe(1);
@@ -91,7 +93,11 @@ describe("asset validation", () => {
 
   it("validates the installation date", async () => {
     const fields = async (installedAt: string) =>
-      ((await createAsset(adminA, input(locationA, "Агрегат", { installedAt })).catch((e: unknown) => e)) as ValidationError).fields;
+      (
+        (await createAsset(adminA, input(locationA, "Агрегат", { installedAt })).catch(
+          (e: unknown) => e,
+        )) as ValidationError
+      ).fields;
     expect(await fields("2020-13-45")).toEqual({ installedAt: ["invalid_date"] });
     expect(await fields("2020-02-30")).toEqual({ installedAt: ["invalid_date"] });
     expect(await fields("12.05.2020")).toEqual({ installedAt: ["invalid_date"] });
@@ -192,8 +198,8 @@ describe("QR token", () => {
     const foreign = await make(adminB, locationB, "Секрет B");
     const unknownToken = "A".repeat(22);
     const errors = await Promise.all(
-      [foreign.qrToken, unknownToken, "short", "", "a".repeat(23), "!".repeat(22), "%2e%2e/%2e%2e"].map(
-        (token) => getAssetByQrToken(adminA, token).catch((e: unknown) => e),
+      [foreign.qrToken, unknownToken, "short", "", "a".repeat(23), "!".repeat(22), "%2e%2e/%2e%2e"].map((token) =>
+        getAssetByQrToken(adminA, token).catch((e: unknown) => e),
       ),
     );
     for (const error of errors) {
@@ -253,7 +259,13 @@ describe("asset CRUD, list and search", () => {
   it("reads and updates an asset (full replace)", async () => {
     const created = await make(adminA, locationA, "Витрина", { manufacturer: "Carrier", serialNumber: "S-1" });
     const updated = await updateAsset(adminA, created.id, { name: "Витрина 2", category: "hvac", model: "Z" });
-    expect(updated).toMatchObject({ name: "Витрина 2", category: "hvac", model: "Z", manufacturer: null, serialNumber: null });
+    expect(updated).toMatchObject({
+      name: "Витрина 2",
+      category: "hvac",
+      model: "Z",
+      manufacturer: null,
+      serialNumber: null,
+    });
   });
 
   it("answers 404 for an unknown or non-uuid id", async () => {
@@ -271,7 +283,8 @@ describe("asset CRUD, list and search", () => {
     expect((await listAssets(adminA, { locationId: locationA, q: "витрина 2" })).total).toBe(6);
     const seen = new Set<string>();
     for (const page of [1, 2, 3]) {
-      for (const asset of (await listAssets(adminA, { locationId: locationA, pageSize: 10, page })).items) seen.add(asset.id);
+      for (const asset of (await listAssets(adminA, { locationId: locationA, pageSize: 10, page })).items)
+        seen.add(asset.id);
     }
     expect(seen.size).toBe(25);
     await expect(listAssets(adminA, { locationId: "junk" })).rejects.toBeInstanceOf(ValidationError);
@@ -336,7 +349,11 @@ describe("archiving a location that has assets (decision: forbid, as in ADR 0003
 
 describe("audit trail of assets", () => {
   it("records create with a null before and the full allow-listed after", async () => {
-    const asset = await make(adminA, locationA, "Витрина", { manufacturer: "Carrier", serialNumber: "S-1", installedAt: "2021-06-15" });
+    const asset = await make(adminA, locationA, "Витрина", {
+      manufacturer: "Carrier",
+      serialNumber: "S-1",
+      installedAt: "2021-06-15",
+    });
     const [row] = await auditRows();
     expect(row).toMatchObject({
       organizationId: adminA.organizationId,
@@ -361,7 +378,12 @@ describe("audit trail of assets", () => {
 
   it("records update with the previous and the new state, by the actor who made it", async () => {
     const asset = await make(adminA, locationA, "Витрина", { manufacturer: "Carrier" });
-    await updateAsset(dispatcherA, asset.id, { name: "Витрина 2", category: "hvac", manufacturer: "Carrier", notes: "новая заметка" });
+    await updateAsset(dispatcherA, asset.id, {
+      name: "Витрина 2",
+      category: "hvac",
+      manufacturer: "Carrier",
+      notes: "новая заметка",
+    });
     const rows = await auditRows();
     expect(rows.map((r) => r.action)).toEqual(["create", "update"]);
     expect(rows[1]).toMatchObject({
@@ -377,8 +399,16 @@ describe("audit trail of assets", () => {
     await archiveAsset(adminA, asset.id);
     await restoreAsset(adminA, asset.id);
     const [, archive, restore] = await auditRows();
-    expect(archive).toMatchObject({ action: "archive", before: { archivedAt: null }, after: { archivedAt: expect.any(String) } });
-    expect(restore).toMatchObject({ action: "restore", before: { archivedAt: expect.any(String) }, after: { archivedAt: null } });
+    expect(archive).toMatchObject({
+      action: "archive",
+      before: { archivedAt: null },
+      after: { archivedAt: expect.any(String) },
+    });
+    expect(restore).toMatchObject({
+      action: "restore",
+      before: { archivedAt: expect.any(String) },
+      after: { archivedAt: null },
+    });
   });
 
   it("writes no record for an update that changes nothing", async () => {
@@ -482,14 +512,18 @@ describe("assets: tenant isolation", () => {
 
   it("createAsset ignores an organizationId in the input", async () => {
     const created = await make(adminA, locationA, "Витрина", { organizationId: adminB.organizationId });
-    expect((await db.asset.findUniqueOrThrow({ where: { id: created.id } })).organizationId).toBe(adminA.organizationId);
+    expect((await db.asset.findUniqueOrThrow({ where: { id: created.id } })).organizationId).toBe(
+      adminA.organizationId,
+    );
     expect(await names(adminB)).toEqual([]);
   });
 
   it("updateAsset cannot touch another organization's asset, and writes no audit record", async () => {
     const b = await make(adminB, locationB, "Неприкосновенный");
     const audits = await db.auditLog.count();
-    await expect(updateAsset(adminA, b.id, { name: "Взломан", category: "other" })).rejects.toBeInstanceOf(NotFoundError);
+    await expect(updateAsset(adminA, b.id, { name: "Взломан", category: "other" })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect((await getAsset(adminB, b.id)).name).toBe("Неприкосновенный");
     expect(await db.auditLog.count()).toBe(audits);
   });

@@ -5,7 +5,9 @@ describe("safeNextPath", () => {
   it("accepts absolute paths inside the app, with a query string", () => {
     expect(safeNextPath("/a/AAAAAAAAAAAAAAAAAAAAAA")).toBe("/a/AAAAAAAAAAAAAAAAAAAAAA");
     expect(safeNextPath("/customers?q=%D1%85&page=2")).toBe("/customers?q=%D1%85&page=2");
-    expect(safeNextPath("/assets/019a0000-0000-7000-8000-000000000000")).toBe("/assets/019a0000-0000-7000-8000-000000000000");
+    expect(safeNextPath("/assets/019a0000-0000-7000-8000-000000000000")).toBe(
+      "/assets/019a0000-0000-7000-8000-000000000000",
+    );
   });
 
   it("drops a fragment (it is not sent to the server anyway)", () => {
@@ -63,10 +65,20 @@ describe("safeNextPath", () => {
   });
 
   it("never returns anything that could leave the application", () => {
-    const hostile = ["/..//evil.test", "/./\\evil.test", "/%09/evil.test", "/ //evil.test", "/#//evil.test", "/?//evil.test"];
+    const hostile = [
+      "/..//evil.test",
+      "/./\\evil.test",
+      "/%09/evil.test",
+      "/ //evil.test",
+      "/#//evil.test",
+      "/?//evil.test",
+    ];
     for (const value of hostile) {
       const result = safeNextPath(value);
-      expect(result.startsWith("/") && !result.startsWith("//") && !result.includes("\\"), `${JSON.stringify(value)} -> ${result}`).toBe(true);
+      expect(
+        result.startsWith("/") && !result.startsWith("//") && !result.includes("\\"),
+        `${JSON.stringify(value)} -> ${result}`,
+      ).toBe(true);
       expect(new URL(result, "http://app.test").origin).toBe("http://app.test");
     }
   });

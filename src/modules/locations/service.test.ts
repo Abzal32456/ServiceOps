@@ -36,16 +36,16 @@ const input = (customerId: string, name: string, extra = {}) => ({
   address: "г. Алматы, ул. Абая 1",
   ...extra,
 });
-const make = (ctx: AuthContext, customerId: string, name: string) =>
-  createLocation(ctx, input(customerId, name));
-const names = async (ctx: AuthContext, query = {}) =>
-  (await listLocations(ctx, query)).items.map((l) => l.name);
+const make = (ctx: AuthContext, customerId: string, name: string) => createLocation(ctx, input(customerId, name));
+const names = async (ctx: AuthContext, query = {}) => (await listLocations(ctx, query)).items.map((l) => l.name);
 const code = async (promise: Promise<unknown>) => ((await promise.catch((e: unknown) => e)) as ConflictError).code;
 
 describe("location permissions", () => {
   it("lets admin and dispatcher write", async () => {
     const created = await make(dispatcherA, customerA, "Магазин 1");
-    await expect(updateLocation(dispatcherA, created.id, { name: "Магазин 1А", address: "ул. Абая 2" })).resolves.toBeTruthy();
+    await expect(
+      updateLocation(dispatcherA, created.id, { name: "Магазин 1А", address: "ул. Абая 2" }),
+    ).resolves.toBeTruthy();
     await expect(archiveLocation(dispatcherA, created.id)).resolves.toBeTruthy();
     await expect(restoreLocation(dispatcherA, created.id)).resolves.toBeTruthy();
     await expect(make(adminA, customerA, "Магазин 2")).resolves.toBeTruthy();
@@ -77,9 +77,7 @@ describe("location validation", () => {
   });
 
   it("rejects a malformed customerId and too short values", async () => {
-    const error = await createLocation(adminA, { customerId: "123", name: "a", address: "x" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createLocation(adminA, { customerId: "123", name: "a", address: "x" }).catch((e: unknown) => e);
     expect((error as ValidationError).fields).toEqual({
       customerId: ["invalid_id"],
       name: ["too_short"],
@@ -93,7 +91,10 @@ describe("location validation", () => {
     );
     expect((bad as ValidationError).fields).toEqual({ phone: ["invalid_phone"] });
 
-    const ok = await createLocation(adminA, input(customerA, "  Магазин  ", { contactName: "", accessNotes: "  Вход со двора " }));
+    const ok = await createLocation(
+      adminA,
+      input(customerA, "  Магазин  ", { contactName: "", accessNotes: "  Вход со двора " }),
+    );
     expect(ok).toMatchObject({ name: "Магазин", contactName: null, phone: null, accessNotes: "Вход со двора" });
   });
 });
@@ -108,10 +109,9 @@ describe("a location is bound to a customer of the same organization", () => {
 
   it("refuses a customer of another organization exactly like a missing customer", async () => {
     const foreign = await createLocation(adminA, input(customerB, "Подмена")).catch((e: unknown) => e);
-    const missing = await createLocation(
-      adminA,
-      input("019a0000-0000-7000-8000-000000000000", "Подмена"),
-    ).catch((e: unknown) => e);
+    const missing = await createLocation(adminA, input("019a0000-0000-7000-8000-000000000000", "Подмена")).catch(
+      (e: unknown) => e,
+    );
 
     expect(foreign).toBeInstanceOf(ValidationError);
     expect((foreign as ValidationError).fields).toEqual({ customerId: ["customer_not_found"] });
@@ -173,7 +173,8 @@ describe("location list: filter, search and pagination", () => {
     const first = await listLocations(adminA, { customerId: customerA, pageSize: 10 });
     expect(first).toMatchObject({ total: 25, pageCount: 3 });
     const seen = [...first.items];
-    for (const page of [2, 3]) seen.push(...(await listLocations(adminA, { customerId: customerA, pageSize: 10, page })).items);
+    for (const page of [2, 3])
+      seen.push(...(await listLocations(adminA, { customerId: customerA, pageSize: 10, page })).items);
     expect(new Set(seen.map((l) => l.id)).size).toBe(25);
   });
 
@@ -203,9 +204,9 @@ describe("location archiving", () => {
   it("makes an archived location read-only", async () => {
     const location = await make(adminA, customerA, "Магазин");
     await archiveLocation(adminA, location.id);
-    expect(
-      await code(updateLocation(adminA, location.id, { name: "Новое имя", address: "ул. Абая 9" })),
-    ).toBe("archived");
+    expect(await code(updateLocation(adminA, location.id, { name: "Новое имя", address: "ул. Абая 9" }))).toBe(
+      "archived",
+    );
   });
 });
 
@@ -268,16 +269,21 @@ describe("locations: tenant isolation", () => {
   });
 
   it("createLocation ignores an organizationId in the input", async () => {
-    const created = await createLocation(adminA, input(customerA, "Магазин", { organizationId: adminB.organizationId }));
-    expect((await db.location.findUniqueOrThrow({ where: { id: created.id } })).organizationId).toBe(adminA.organizationId);
+    const created = await createLocation(
+      adminA,
+      input(customerA, "Магазин", { organizationId: adminB.organizationId }),
+    );
+    expect((await db.location.findUniqueOrThrow({ where: { id: created.id } })).organizationId).toBe(
+      adminA.organizationId,
+    );
     expect(await names(adminB)).toEqual([]);
   });
 
   it("updateLocation cannot touch another organization's location", async () => {
     const b = await make(adminB, customerB, "Неприкосновенный");
-    await expect(
-      updateLocation(adminA, b.id, { name: "Взломан", address: "ул. Абая 1" }),
-    ).rejects.toBeInstanceOf(NotFoundError);
+    await expect(updateLocation(adminA, b.id, { name: "Взломан", address: "ул. Абая 1" })).rejects.toBeInstanceOf(
+      NotFoundError,
+    );
     expect((await getLocation(adminB, b.id)).name).toBe("Неприкосновенный");
   });
 

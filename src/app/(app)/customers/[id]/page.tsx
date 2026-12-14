@@ -40,9 +40,19 @@ export default async function CustomerPage({
         <DetailList
           items={[
             { label: ru.customers.contactName, value: customer.contactName },
-            { label: ru.customers.phone, value: customer.phone && <a className="underline underline-offset-4" href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}>{customer.phone}</a> },
+            {
+              label: ru.customers.phone,
+              value: customer.phone && (
+                <a className="underline underline-offset-4" href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}>
+                  {customer.phone}
+                </a>
+              ),
+            },
             { label: ru.customers.email, value: customer.email },
-            { label: ru.customers.notes, value: customer.notes && <span className="whitespace-pre-line">{customer.notes}</span> },
+            {
+              label: ru.customers.notes,
+              value: customer.notes && <span className="whitespace-pre-line">{customer.notes}</span>,
+            },
           ]}
         />
         {canWrite ? (
@@ -87,7 +97,11 @@ export default async function CustomerPage({
         <ListControls basePath={basePath} params={listParams} />
         {locations.items.length === 0 ? (
           <p className="text-muted-foreground py-6 text-center">
-            {listParams.q ? ru.common.empty : listParams.status === "archived" ? ru.locations.emptyArchived : ru.locations.emptyActive}
+            {listParams.q
+              ? ru.common.empty
+              : listParams.status === "archived"
+                ? ru.locations.emptyArchived
+                : ru.locations.emptyActive}
           </p>
         ) : (
           <ul className="divide-y rounded-lg border">

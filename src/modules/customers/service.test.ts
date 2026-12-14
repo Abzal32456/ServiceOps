@@ -26,8 +26,7 @@ beforeEach(async () => {
 });
 
 const make = (ctx: AuthContext, name: string) => createCustomer(ctx, { name });
-const names = async (ctx: AuthContext, query = {}) =>
-  (await listCustomers(ctx, query)).items.map((c) => c.name);
+const names = async (ctx: AuthContext, query = {}) => (await listCustomers(ctx, query)).items.map((c) => c.name);
 
 describe("customer permissions", () => {
   it("lets admin and dispatcher write", async () => {
@@ -62,9 +61,7 @@ describe("customer validation", () => {
   });
 
   it("rejects an invalid email and phone", async () => {
-    const error = await createCustomer(adminA, { name: "Valid", email: "nope", phone: "abc" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createCustomer(adminA, { name: "Valid", email: "nope", phone: "abc" }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ValidationError);
     expect((error as ValidationError).fields).toMatchObject({
       email: ["invalid_email"],
@@ -98,7 +95,11 @@ describe("customer validation", () => {
 describe("customer CRUD", () => {
   it("creates, reads, updates and lists a customer", async () => {
     const created = await createCustomer(adminA, { name: "Арман", contactName: "Серик" });
-    expect(await getCustomer(adminA, created.id)).toMatchObject({ name: "Арман", contactName: "Серик", archivedAt: null });
+    expect(await getCustomer(adminA, created.id)).toMatchObject({
+      name: "Арман",
+      contactName: "Серик",
+      archivedAt: null,
+    });
 
     const updated = await updateCustomer(adminA, created.id, { name: "Арман Плюс" });
     expect(updated).toMatchObject({ name: "Арман Плюс", contactName: null }); // full replace

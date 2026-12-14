@@ -101,7 +101,10 @@ describe("seedDemoData", () => {
     // A database seeded before the second technician existed: admin, dispatcher and one technician.
     const old = DEMO_ORGANIZATIONS.map((spec) => ({ ...spec, users: spec.users.slice(0, 3) }));
     await seedDemoData(db, createPasswordSource(undefined), old);
-    const hashesBefore = await db.user.findMany({ where: { email: { not: { contains: "technician2" } } }, select: { email: true, passwordHash: true } });
+    const hashesBefore = await db.user.findMany({
+      where: { email: { not: { contains: "technician2" } } },
+      select: { email: true, passwordHash: true },
+    });
 
     const report = await seedDemoData(db, createPasswordSource(undefined));
 
@@ -110,7 +113,12 @@ describe("seedDemoData", () => {
       "technician2@altyn-holod.test",
     ]);
     expect(await db.organization.count()).toBe(2);
-    expect(await db.user.findMany({ where: { email: { not: { contains: "technician2" } } }, select: { email: true, passwordHash: true } })).toEqual(hashesBefore);
+    expect(
+      await db.user.findMany({
+        where: { email: { not: { contains: "technician2" } } },
+        select: { email: true, passwordHash: true },
+      }),
+    ).toEqual(hashesBefore);
     for (const spec of DEMO_ORGANIZATIONS) {
       const technicians = await db.user.findMany({ where: { organization: { name: spec.name }, role: "technician" } });
       expect(technicians).toHaveLength(2);

@@ -24,10 +24,7 @@ export function isSameOrigin(headers: Pick<Headers, "get">, method: string): boo
 
 export function errorResponse(error: unknown): NextResponse {
   if (error instanceof AppError) {
-    return NextResponse.json(
-      { error: { code: error.code, fields: error.fields } },
-      { status: error.status },
-    );
+    return NextResponse.json({ error: { code: error.code, fields: error.fields } }, { status: error.status });
   }
   console.error("Unhandled error in route handler", error);
   return NextResponse.json({ error: { code: "internal_error" } }, { status: 500 });

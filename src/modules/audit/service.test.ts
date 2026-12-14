@@ -60,7 +60,12 @@ describe("audit record", () => {
       entityType: "asset",
       entityId,
       action: "update",
-      before: { name: "A", passwordHash: "scrypt$secret", qrToken: "abc", nested: { apiKey: "k", list: [{ sessionToken: "t", ok: 1 }] } },
+      before: {
+        name: "A",
+        passwordHash: "scrypt$secret",
+        qrToken: "abc",
+        nested: { apiKey: "k", list: [{ sessionToken: "t", ok: 1 }] },
+      },
       after: { name: "B", Password: "hunter2", cookie: "c", authorization: "Bearer x" },
     });
     const [row] = await db.auditLog.findMany();
@@ -70,16 +75,27 @@ describe("audit record", () => {
       qrToken: "[redacted]",
       nested: { apiKey: "[redacted]", list: [{ sessionToken: "[redacted]", ok: 1 }] },
     });
-    expect(row?.after).toEqual({ name: "B", Password: "[redacted]", cookie: "[redacted]", authorization: "[redacted]" });
+    expect(row?.after).toEqual({
+      name: "B",
+      Password: "[redacted]",
+      cookie: "[redacted]",
+      authorization: "[redacted]",
+    });
     expect(JSON.stringify(row)).not.toMatch(/hunter2|scrypt\$secret|Bearer/);
   });
 
   it("rejects an unknown entity type, action or malformed entity id", async () => {
-    // @ts-expect-error invalid on purpose
-    await expect(write(adminA, { entityType: "user", entityId, action: "create", before: null, after: null })).rejects.toBeInstanceOf(ValidationError);
-    // @ts-expect-error invalid on purpose
-    await expect(write(adminA, { entityType: "asset", entityId, action: "explode", before: null, after: null })).rejects.toBeInstanceOf(ValidationError);
-    await expect(write(adminA, { entityType: "asset", entityId: "nope", action: "create", before: null, after: null })).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      // @ts-expect-error invalid on purpose
+      write(adminA, { entityType: "user", entityId, action: "create", before: null, after: null }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      // @ts-expect-error invalid on purpose
+      write(adminA, { entityType: "asset", entityId, action: "explode", before: null, after: null }),
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      write(adminA, { entityType: "asset", entityId: "nope", action: "create", before: null, after: null }),
+    ).rejects.toBeInstanceOf(ValidationError);
     expect(await db.auditLog.count()).toBe(0);
   });
 

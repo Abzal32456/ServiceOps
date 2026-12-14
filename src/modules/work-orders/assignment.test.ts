@@ -56,13 +56,17 @@ const auditActions = async (id: string) =>
   (await db.auditLog.findMany({ where: { entityId: id }, orderBy: { createdAt: "asc" } })).map((r) => r.action);
 const setStatus = (id: string, status: "new" | "assigned" | "in_progress" | "completed" | "cancelled") =>
   db.workOrder.update({ where: { id }, data: { status } });
-const numbersOf = async (ctx: AuthContext) => (await listMyWorkOrders(ctx, { pageSize: 100 })).items.map((w) => w.number);
+const numbersOf = async (ctx: AuthContext) =>
+  (await listMyWorkOrders(ctx, { pageSize: 100 })).items.map((w) => w.number);
 
 describe("assigning a technician", () => {
   it("lets admin and dispatcher assign", async () => {
     const a = await make(adminA, "Первая");
     const b = await make(adminA, "Вторая");
-    await expect(assign(dispatcherA, a.id, tech1)).resolves.toMatchObject({ status: "assigned", assigneeId: tech1.userId });
+    await expect(assign(dispatcherA, a.id, tech1)).resolves.toMatchObject({
+      status: "assigned",
+      assigneeId: tech1.userId,
+    });
     await expect(assign(adminA, b.id, tech2)).resolves.toMatchObject({ status: "assigned", assigneeId: tech2.userId });
   });
 
@@ -98,13 +102,19 @@ describe("assigning a technician", () => {
     for (const status of ["in_progress", "completed"] as const) {
       const created = await make(adminA, `Заявка ${status}`);
       await setStatus(created.id, status);
-      expect(await errorOf(assign(adminA, created.id, tech1))).toMatchObject({ status: 409, code: "invalid_status_transition" });
+      expect(await errorOf(assign(adminA, created.id, tech1))).toMatchObject({
+        status: 409,
+        code: "invalid_status_transition",
+      });
       expect((await rowOf(created.id)).assigneeId).toBeNull();
       expect((await rowOf(created.id)).status).toBe(status);
     }
     const cancelled = await make(adminA, "Отменённая");
     await cancelWorkOrder(adminA, cancelled.id, { reason: "Не нужна" });
-    expect(await errorOf(assign(adminA, cancelled.id, tech1))).toMatchObject({ status: 409, code: "invalid_status_transition" });
+    expect(await errorOf(assign(adminA, cancelled.id, tech1))).toMatchObject({
+      status: 409,
+      code: "invalid_status_transition",
+    });
     expect(await errorOf(assign(adminA, cancelled.id, tech1))).toBeInstanceOf(ConflictError);
     expect(await auditActions(cancelled.id)).toEqual(["create", "cancel"]);
   });
@@ -142,7 +152,11 @@ describe("who can be assigned", () => {
     const errors = await Promise.all(Object.values(candidates).map((id) => errorOf(assign(adminA, created.id, id))));
     for (const error of errors) {
       expect(error).toBeInstanceOf(ValidationError);
-      expect(error).toMatchObject({ status: 400, code: "validation_failed", fields: { assigneeId: ["assignee_not_found"] } });
+      expect(error).toMatchObject({
+        status: 400,
+        code: "validation_failed",
+        fields: { assigneeId: ["assignee_not_found"] },
+      });
     }
     expect(new Set(errors.map((e) => JSON.stringify({ c: e.code, f: e.fields, m: e.message }))).size).toBe(1);
     await unchanged(created.id);
@@ -150,7 +164,9 @@ describe("who can be assigned", () => {
 
   it("refuses a malformed or missing assigneeId as a format error", async () => {
     const created = await make(adminA, "Не холодит");
-    expect((await errorOf(assignWorkOrder(adminA, created.id, { assigneeId: "nope" }))).fields).toEqual({ assigneeId: ["invalid_id"] });
+    expect((await errorOf(assignWorkOrder(adminA, created.id, { assigneeId: "nope" }))).fields).toEqual({
+      assigneeId: ["invalid_id"],
+    });
     expect((await errorOf(assignWorkOrder(adminA, created.id, {}))).fields).toEqual({ assigneeId: ["invalid_id"] });
     await unchanged(created.id);
   });
@@ -200,7 +216,10 @@ describe("assignment audit", () => {
     const created = await make(adminA, "Не холодит");
     await assign(dispatcherA, created.id, tech1);
     await assign(adminA, created.id, tech2);
-    const [, assignRow, reassignRow] = await db.auditLog.findMany({ where: { entityId: created.id }, orderBy: { createdAt: "asc" } });
+    const [, assignRow, reassignRow] = await db.auditLog.findMany({
+      where: { entityId: created.id },
+      orderBy: { createdAt: "asc" },
+    });
     expect(assignRow).toMatchObject({
       action: "assign",
       actorUserId: dispatcherA.userId,
@@ -297,7 +316,10 @@ describe("assignment and cancellation do not race (conditional update, loser get
       expect(finalRow).toMatchObject({ status: "assigned", assigneeId: tech1.userId, cancelReason: null });
       expect(actions).toEqual(["create", "assign"]);
     } else {
-      expect(assigned).toMatchObject({ status: "rejected", reason: { status: 409, code: "invalid_status_transition" } });
+      expect(assigned).toMatchObject({
+        status: "rejected",
+        reason: { status: 409, code: "invalid_status_transition" },
+      });
       expect(finalRow).toMatchObject({ status: "cancelled", assigneeId: null, cancelReason: "Клиент отказался" });
       expect(actions).toEqual(["create", "cancel"]);
     }
@@ -370,7 +392,8 @@ describe("assignment and cancellation do not race (conditional update, loser get
       }
       expect([assigned.status, cancelled.status]).toContain("fulfilled");
       // A cancellation can never come before an assignment that succeeded.
-      if (actions.includes("assign") && actions.includes("cancel")) expect(actions).toEqual(["create", "assign", "cancel"]);
+      if (actions.includes("assign") && actions.includes("cancel"))
+        expect(actions).toEqual(["create", "assign", "cancel"]);
     }
   });
 });
@@ -407,14 +430,25 @@ describe("technician: my work orders", () => {
     const orders = [];
     for (let i = 1; i <= 9; i++) orders.push(await make(adminA, `Заявка ${i}`));
     for (const order of orders) await assign(adminA, order.id, tech1);
-    for (const order of [orders[0]!, orders[2]!, orders[4]!, orders[6]!]) await cancelWorkOrder(adminA, order.id, { reason: "Отмена" });
+    for (const order of [orders[0]!, orders[2]!, orders[4]!, orders[6]!])
+      await cancelWorkOrder(adminA, order.id, { reason: "Отмена" });
     const pages = [];
     for (const page of [1, 2, 3, 4]) pages.push(await listMyWorkOrders(tech1, { page, pageSize: 4 }));
     expect(pages.map((p) => p.items.length)).toEqual([4, 4, 1, 0]);
     expect(pages[0]).toMatchObject({ total: 9, pageCount: 3 });
     const all = pages.flatMap((p) => p.items);
     expect(new Set(all.map((w) => w.id)).size).toBe(9);
-    expect(all.map((w) => w.status === "cancelled")).toEqual([false, false, false, false, false, true, true, true, true]);
+    expect(all.map((w) => w.status === "cancelled")).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+    ]);
   });
 
   it("falls back to the first page for junk paging", async () => {
@@ -455,7 +489,9 @@ describe("technician: my work orders", () => {
       expect(error).toBeInstanceOf(NotFoundError);
       expect(error).toMatchObject({ status: 404, code: "not_found" });
     }
-    expect(new Set(errors.map((e) => JSON.stringify({ c: e.code, m: e.message, s: e.status, f: e.fields }))).size).toBe(1);
+    expect(new Set(errors.map((e) => JSON.stringify({ c: e.code, m: e.message, s: e.status, f: e.fields }))).size).toBe(
+      1,
+    );
   });
 
   it("keeps a cancelled work order openable for its technician, marked as cancelled with the reason", async () => {
@@ -482,7 +518,9 @@ describe("technician: my work orders", () => {
     await assign(adminA, created.id, tech1);
     const rows = await db.auditLog.count();
     await expect(listWorkOrders(tech1)).rejects.toBeInstanceOf(ForbiddenError);
-    await expect(createWorkOrder(tech1, { locationId: locationA, title: "Нельзя" })).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(createWorkOrder(tech1, { locationId: locationA, title: "Нельзя" })).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
     await expect(cancelWorkOrder(tech1, created.id, { reason: "Нельзя" })).rejects.toBeInstanceOf(ForbiddenError);
     await expect(assign(tech1, created.id, tech1)).rejects.toBeInstanceOf(ForbiddenError);
     expect(await rowOf(created.id)).toMatchObject({ status: "assigned", assigneeId: tech1.userId, cancelReason: null });

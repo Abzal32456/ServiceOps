@@ -22,7 +22,12 @@ export function ListControls({ basePath, params }: { basePath: string; params: L
     <div className="flex flex-col gap-3">
       <form action={basePath} method="get" className="flex gap-2">
         {params.status !== "active" ? <input type="hidden" name="status" value={params.status} /> : null}
-        <Input name="q" defaultValue={params.q ?? ""} placeholder={ru.common.searchPlaceholder} aria-label={ru.common.search} />
+        <Input
+          name="q"
+          defaultValue={params.q ?? ""}
+          placeholder={ru.common.searchPlaceholder}
+          aria-label={ru.common.search}
+        />
         <Button type="submit" variant="outline">
           {ru.common.search}
         </Button>
@@ -33,9 +38,7 @@ export function ListControls({ basePath, params }: { basePath: string; params: L
             key={status}
             href={listHref(basePath, { q: params.q, status })}
             aria-current={params.status === status ? "page" : undefined}
-            className={cn(
-              buttonVariants({ variant: params.status === status ? "default" : "outline", size: "sm" }),
-            )}
+            className={cn(buttonVariants({ variant: params.status === status ? "default" : "outline", size: "sm" }))}
           >
             {status === "active" ? ru.common.active : ru.common.archived}
           </Link>
