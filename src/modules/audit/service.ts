@@ -1,6 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
-import { parseWith } from "@/platform/http";
+import { parseWith } from "@/platform/parse";
 import { auditEntry, type AuditEntryInput, type AuditSnapshot } from "./schema";
 
 // Safety net on top of the callers' explicit field lists: whatever is passed, values under keys that

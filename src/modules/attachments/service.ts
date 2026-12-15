@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
 import { AppError, ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
-import { parseWith } from "@/platform/http";
+import { parseWith } from "@/platform/parse";
 import { assertCan, can } from "@/platform/rbac";
 import { getStorage, newStorageKey, StorageKeyNotFoundError } from "@/platform/storage";
 import { parseId } from "@/platform/zod";

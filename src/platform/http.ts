@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { AppError, TooManyRequestsError, ValidationError } from "./errors";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -57,16 +56,4 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-/** Validates input with a Zod schema; throws ValidationError with per-field codes. */
-export function parseWith<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
-  const result = schema.safeParse(input);
-  if (!result.success) {
-    const fields: Record<string, string[]> = {};
-    for (const issue of result.error.issues) {
-      const key = issue.path.join(".") || "_body";
-      (fields[key] ??= []).push(issue.message);
-    }
-    throw new ValidationError(fields);
-  }
-  return result.data;
-}
+export { parseWith } from "./parse";

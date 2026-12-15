@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // pg is a native-ish Node driver; keep it out of the bundler.
   serverExternalPackages: ["pg"],
   // The HTTP-level tests start their own server next to a possible `pnpm dev`; they need a build directory of their own.

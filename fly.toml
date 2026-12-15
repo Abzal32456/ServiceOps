@@ -9,15 +9,17 @@ primary_region = "fra"
 [env]
   PORT = "3000"
   STORAGE_DIR = "/data/uploads"
-  # Fly's proxy appends the client address to X-Forwarded-For: exactly the one-hop setup TRUST_PROXY=true assumes.
+  # Fly's proxy is the only hop in front of the app and writes Fly-Client-IP itself, so its headers can be believed.
   TRUST_PROXY = "true"
+  # Fly's X-Forwarded-For ends with the app's own address, not the client's; the client is in Fly-Client-IP (ADR 0005).
+  CLIENT_IP_HEADER = "fly-client-ip"
   # Self-service sign-up stays closed; the first administrator is created with `bootstrap:admin` (docs/deploy.md).
   SIGNUP_ENABLED = "false"
   # APP_URL (https://<app>.fly.dev) and DATABASE_URL are secrets, set in docs/deploy.md.
 
 [deploy]
   # Migrations run in a temporary machine from the NEW image before it takes traffic; if they fail, nothing is switched.
-  release_command = "node node_modules/prisma/build/index.js migrate deploy"
+  release_command = "/usr/local/bin/ops-migrate"
 
 # One machine and one volume: a volume attaches to one machine, so the app does not scale out (ADR 0004).
 [[mounts]]
@@ -29,7 +31,9 @@ primary_region = "fra"
   force_https = true # Fly then also sends HSTS; the app deliberately does not (docs/operations.md)
   auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 0
+  # The demo must answer at once when someone opens the link: one machine is always running (about $3.7 a month, ADR 0005).
+  # To let it sleep when idle again (a few seconds' delay on the first request, no cost while stopped), set this to 0.
+  min_machines_running = 1
 
   [[http_service.checks]]
     method = "GET"

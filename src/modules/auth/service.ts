@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
 import { ConflictError, UnauthorizedError } from "@/platform/errors";
-import { parseWith } from "@/platform/http";
+import { parseWith } from "@/platform/parse";
 import { hashPassword, verifyPassword } from "./password";
 import { clearLoginAttempts, loginKey, reserveLoginAttempt } from "./rate-limit";
 import { z } from "zod";

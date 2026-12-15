@@ -24,14 +24,22 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # This placeholder exists for the build only (it is set on this one command, not in the image) and nothing connects to it.
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build pnpm build
 
-# ---- prod-deps: production dependencies only (no devDependencies in the final image) ----
-# `prisma` (migrations) and `tsx` (the TypeScript ops scripts) are production dependencies on purpose.
-FROM base AS prod-deps
-COPY package.json pnpm-lock.yaml prisma.config.ts ./
-COPY prisma ./prisma
-# pnpm also downloads the glibc builds of the native packages (SWC, sharp); this image is musl, so drop them (about 120 MB).
-RUN pnpm install --frozen-lockfile --prod \
- && rm -rf node_modules/.pnpm/@next+swc-linux-x64-gnu@* node_modules/.pnpm/@img+sharp-libvips-linux-x64@* node_modules/.pnpm/@img+sharp-linux-x64@*
+# ---- ops: the tools and code that run outside the web server (migrations, ops scripts) ----
+# The traced standalone server carries only what the web server loads. `prisma` (migrate deploy) and `tsx` (the TypeScript
+# scripts bootstrap:admin, db:seed:demo, demo:reset) need their own node_modules, with the libraries the domain modules
+# import (zod, the Prisma client and its pg adapter...). They are the production dependencies of package.json minus the
+# user-interface ones (a denylist, so a new library used by a service is included by default). Versions come from the
+# same pnpm-lock.yaml, so the Prisma client here is the one that generated src/generated.
+FROM base AS ops
+COPY package.json pnpm-lock.yaml ./
+RUN node -e '\
+  const pkg = require("./package.json");\
+  const ui = ["next","react","react-dom","lucide-react","@base-ui/react","class-variance-authority","clsx","tailwind-merge","qrcode"];\
+  const dependencies = Object.fromEntries(Object.entries(pkg.dependencies).filter(([name]) => !ui.includes(name)));\
+  require("fs").writeFileSync("package.json", JSON.stringify({ name: "ops", private: true, type: pkg.type, dependencies }, null, 2));\
+ ' \
+ && pnpm install --prod --no-frozen-lockfile \
+ && rm -rf node_modules/.pnpm/@next+swc-* node_modules/.pnpm/@img+sharp-*
 
 # ---- runner ----
 FROM ${NODE_IMAGE} AS runner
@@ -47,14 +55,20 @@ WORKDIR /app
 RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app \
  && mkdir -p /data/uploads && chown -R app:app /data
 
-COPY --from=prod-deps /app/node_modules ./node_modules
-COPY --from=prod-deps /app/src/generated ./src/generated
-COPY --from=build /app/.next ./.next
-COPY package.json prisma.config.ts tsconfig.json next.config.ts ./
-COPY prisma ./prisma
-COPY src ./src
+# The server: Next's traced standalone output (server.js and only the node_modules it really loads).
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+# The ops tree: its own node_modules plus the code the scripts run (the same source, the generated Prisma client).
+COPY --from=ops /app/node_modules /opt/ops/node_modules
+COPY --from=ops /app/package.json /opt/ops/package.json
+COPY tsconfig.json prisma.config.ts /opt/ops/
+COPY prisma /opt/ops/prisma
+COPY src /opt/ops/src
+COPY --from=build /app/src/generated /opt/ops/src/generated
+COPY scripts/ops-script.sh /usr/local/bin/ops-script
+COPY scripts/ops-migrate.sh /usr/local/bin/ops-migrate
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/ops-script /usr/local/bin/ops-migrate
 
 EXPOSE 3000
 VOLUME ["/data/uploads"]
@@ -63,5 +77,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 # Migrations are a separate command, run before the new version takes traffic (see docs/deploy.md):
-#   node node_modules/prisma/build/index.js migrate deploy
-CMD ["node", "node_modules/next/dist/bin/next", "start"]
+#   ops-migrate
+# and the TypeScript ops scripts as `ops-script prisma/bootstrap-admin.ts` (docs/deploy.md).
+CMD ["node", "server.js"]

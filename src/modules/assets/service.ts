@@ -3,7 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
-import { parseWith } from "@/platform/http";
+import { parseWith } from "@/platform/parse";
 import { toPage, type Page } from "@/platform/pagination";
 import { assertCan } from "@/platform/rbac";
 import { containsText } from "@/platform/search";
