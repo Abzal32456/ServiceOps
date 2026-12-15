@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { access, mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -61,6 +61,10 @@ describe("LocalDiskStorage", () => {
       await expect(storage.get(bad)).rejects.toThrow("invalid storage key");
       await expect(storage.delete(bad)).rejects.toThrow("invalid storage key");
     }
-    expect(await files(path.dirname(root)).then((names) => names.includes("escape"))).toBe(false);
+    // Look at the places an escape would have written to, not at the whole parent directory: on a shared machine (CI)
+    // /tmp holds directories this user may not read, and scanning them fails the test for the wrong reason.
+    for (const outside of [path.join(path.dirname(root), "escape"), path.join(root, "..", "escape"), "/tmp/escape"]) {
+      await expect(access(outside), outside).rejects.toThrow();
+    }
   });
 });
