@@ -1,108 +1,98 @@
 # Deploy to Fly.io
 
-Commands in order, for the first deployment. The platform choice, prices and trade-offs are in
-[ADR 0004](decisions/0004-hosting-platform.md); the numbers there were checked on 2026-12-15, check them again before paying.
+The commands below are the ones that were actually run for the live demo (2026-12-15), in order, with the flags that worked.
+Platform choice, prices and trade-offs: [ADR 0004](decisions/0004-hosting-platform.md) and
+[ADR 0005](decisions/0005-production-readiness.md). Re-check prices before paying.
 
-**Status: prepared, not executed.** `fly.toml` and the image were verified locally (the production image runs against PostgreSQL with
-the migrations command, health check, bootstrap script and `scripts/smoke.mjs` all passing), but no Fly.io account exists yet,
-so these commands have not been run against Fly. Expect to fix small details on the first run, and then fix this file.
+You need: a Fly.io account and `flyctl`. A new account starts on the Free plan with $1 of starter credit and **no card**; the
+limits of that credit are listed at the end ("Starter credit").
 
-You need: a Fly.io account with a payment card (Managed Postgres and volumes are paid; the Developer plan is about $4 a month,
-the machine about $3.7, the 3 GB volume about $0.45), and `flyctl` installed.
-
-```powershell
-# 0. Install the CLI and sign in (a browser window opens)
-winget install Fly-io.flyctl      # or: iwr https://fly.io/install.ps1 -useb | iex
-fly auth login
-```
-
-Set a spending alert in the Fly.io dashboard (Billing) before anything else.
-
-## 1. Pick the app name
-
-The name is global. Edit `app = "serviceops-demo"` in `fly.toml` to something unique, e.g. `serviceops-<yourname>`, and use it below as `<app>`.
+## 0. Install the CLI and sign in
 
 ```powershell
-fly apps create <app>
+iwr https://fly.io/install.ps1 -useb | iex          # Windows PowerShell 5.1 is enough; no pwsh needed
+$fly = "$env:USERPROFILE\.fly\bin\fly.exe"          # a shell that was open before the install does not have `fly` on its PATH
+& $fly auth login
 ```
 
-## 2. Database (Managed Postgres)
+`auth login` prints a URL and waits (15 minutes): open it in a browser on the same machine and approve. If the approval page shows
+a code instead (or the command reports "Login expired"), finish with `& $fly auth login --code <code>`.
+
+The personal organization has the slug `personal` (`fly orgs list`); the long id such as `168-9e06…` is the same organization.
+Check that the right account is logged in with `& $fly auth whoami` before adding a card.
+
+## 1. App, database, volume, secrets
+
+Replace `serviceops-demo` with a unique name (also in `fly.toml`, `app = "…"`).
 
 ```powershell
-fly mpg create --name <app>-db --region fra
-fly mpg list                               # note the cluster id
-fly mpg attach <cluster-id> --app <app>    # sets the DATABASE_URL secret
+& $fly apps create serviceops-demo --org personal
+& $fly mpg create --plan developer --name serviceops-demo-db --region fra --org personal     # prints the cluster id
+& $fly mpg attach <cluster-id> -a serviceops-demo                                           # sets the DATABASE_URL secret
+& $fly volumes create uploads --size 3 --region fra -a serviceops-demo --yes
+& $fly secrets set APP_URL=https://serviceops-demo.fly.dev -a serviceops-demo --stage
 ```
 
-If `fly mpg create` asks for a plan, choose the cheapest (Developer). Plans with PgBouncer give a pooled URL; Prisma's `migrate
-deploy` takes an advisory lock and needs the **direct** URL, so on such a plan put the direct URL in the secret instead:
-`fly secrets set DATABASE_URL="<direct connection string from the dashboard>" --app <app>`.
+`mpg create` prints the connection string once; do not paste it anywhere (the app already has it as a secret). The Developer plan
+has no connection pooler, so `DATABASE_URL` is the direct URL that `prisma migrate deploy` needs. On a plan with PgBouncer put the
+direct URL into the secret yourself.
 
-## 3. Volume for the photos
-
-One machine, one volume, same region as the app (the name must match `[[mounts]]` in `fly.toml`):
+## 2. Deploy
 
 ```powershell
-fly volumes create uploads --size 3 --region fra --app <app>
+& $fly deploy -a serviceops-demo --ha=false --yes
 ```
 
-## 4. Secrets and variables
+`--ha=false` creates one machine (a volume belongs to one machine, and starter credit allows three machines in total, counting
+the temporary release and builder machines). The release command (`/usr/local/bin/ops-migrate`, `prisma migrate deploy`) runs first on
+a temporary machine from the new image; if it fails nothing is switched. Measured on 2026-12-15: about 2.5 minutes, image 143 MB
+compressed (Fly's number; 792 MB unpacked locally). Then `& $fly status -a serviceops-demo` and
+`curl https://serviceops-demo.fly.dev/api/health`.
 
-`APP_URL` must be the final public https address; QR stickers and report links are built from it. With the default hostname:
+## 3. Demo data (public demo accounts)
+
+The image has two helpers, `ops-script` (runs a TypeScript script of the repository) and `ops-migrate`. Demo organizations with
+one shared password, which is public by design (it goes into the README), at least 12 characters, not stored anywhere by the app:
 
 ```powershell
-fly secrets set APP_URL="https://<app>.fly.dev" --app <app>
+& $fly ssh console -a serviceops-demo -C "env SEED_PASSWORD=<password> ops-script prisma/seed-demo.ts --i-understand-this-creates-demo-accounts"
 ```
 
-`TRUST_PROXY=true`, `SIGNUP_ENABLED=false`, `STORAGE_DIR` and `PORT` are already in `fly.toml`.
-
-## 5. Deploy
+If the machine is stopped, `fly ssh console` refuses: `& $fly machine start <machine-id> -a serviceops-demo`
+(`& $fly machine list -a serviceops-demo`) and retry. For a **real** organization instead of the demo accounts:
 
 ```powershell
-fly deploy --app <app>
+& $fly ssh console -a serviceops-demo -C "env BOOTSTRAP_ORGANIZATION='My Company' BOOTSTRAP_ADMIN_EMAIL='you@example.com' ops-script prisma/bootstrap-admin.ts"
 ```
 
-The release command (`prisma migrate deploy`) runs first on a temporary machine; if it fails, nothing is switched and the output says
-why. Then `fly status --app <app>` and `fly logs --app <app>` should show one healthy machine.
+(generated password printed once; add `BOOTSTRAP_ADMIN_PASSWORD` of 12+ characters to choose it.) Do not mix: `bootstrap:admin`
+refuses to run once any user exists, and `demo:reset` refuses to touch an organization that is not pure demo data.
 
-## 6. First administrator
-
-Self-service sign-up is closed (`/signup` is a 404). Create the organization and its administrator on the machine; the password is
-generated and printed once, so copy it into your password manager:
-
-```powershell
-fly ssh console --app <app> -C "env BOOTSTRAP_ORGANIZATION='My Company' BOOTSTRAP_ADMIN_EMAIL='you@example.com' node node_modules/tsx/dist/cli.mjs prisma/bootstrap-admin.ts"
-```
-
-(To choose the password yourself, add `BOOTSTRAP_ADMIN_PASSWORD='...'` of at least 12 characters; do not keep it in a script.)
-
-## 7. Demo data for the portfolio (optional)
-
-Demo organizations with dispatchers and technicians, with one shared password you choose (never stored, never printed):
-
-```powershell
-fly ssh console --app <app> -C "env SEED_PASSWORD='<a password of at least 12 characters>' node node_modules/tsx/dist/cli.mjs prisma/seed-demo.ts --i-understand-this-creates-demo-accounts"
-```
-
-The demo accounts are listed in the command's output (e-mails like `dispatcher@sever-klimat.test`). Anyone you give the password can
-write into the demo, so give it out deliberately and change it (or delete the users) after the review.
-
-## 8. Check the live system
+## 4. Check the live system
 
 ```powershell
 $env:SMOKE_PASSWORD = "<the demo password>"
-node scripts/smoke.mjs https://<app>.fly.dev
+node scripts/smoke.mjs https://serviceops-demo.fly.dev
 ```
 
-It goes through the whole loop over HTTP (login, work order, assign, start, photo, complete, public report with the photo) and
-checks the cookie flags, CSP and the closed sign-up. Then **on a phone**: open the address, sign in as a technician, start a
-work order, take a photo with the camera, complete it, open the report link from the dispatcher's page. (The smoke test cannot
-check the camera: this is the one check only a person with a phone can do.)
+It goes through the whole loop over HTTP (login, work order, assign, start, photo, complete, public report with the photo) and checks the
+cookie flags, the CSP and the closed sign-up. It leaves one customer, one work order and one photo in the demo: run
+`demo:reset` afterwards (see [operations.md](operations.md)). Then, **on a phone**: open the address, sign in as a technician, start a work order, take
+a photo with the camera, complete it, open the report link from the dispatcher's page (the smoke test cannot test a camera).
 
-## Afterwards
+## 5. Routine
 
-- Back up before the first real use and test the restore ([operations.md](operations.md)).
-- Routine deploy: `fly deploy --app <app>`.
-- The machine stops when idle and starts on the next request (a few seconds of delay); to keep it running set `min_machines_running = 1` in `fly.toml`.
-- Put the live address in the README ("Demo") once the smoke test has passed.
-- Running on your own server instead: [ADR 0004](decisions/0004-hosting-platform.md) says how little is Fly-specific; `docker-compose.prod.yml` is the starting point.
+- Deploy a new version: `& $fly deploy -a serviceops-demo --ha=false --yes`.
+- Reset the demo after people have played with it: `demo:reset` ([operations.md](operations.md)).
+- Logs: `& $fly logs -a serviceops-demo`. Backups and restore: [operations.md](operations.md).
+
+## Starter credit (no card)
+
+While the organization runs on starter credit Fly applies these limits, whatever `fly.toml` says:
+
+- every machine is **stopped 5 minutes after it starts** and starts again on the next request (the first request after a pause takes
+  about 10 seconds: observed 9.6 s); `min_machines_running = 1` in `fly.toml` therefore has no effect until a card is added;
+- at most 3 machines in the organization, counting stopped ones, the temporary release machine and a builder left from a build.
+
+Adding a card (Billing in the dashboard; set a spending alert at the same time) lifts both. The demo then stays running, which is what
+`min_machines_running = 1` asks for (about $3.7 a month for the machine, ADR 0005).

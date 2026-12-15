@@ -83,6 +83,24 @@ old version keeps running). 3. `node scripts/smoke.mjs https://<app>.fly.dev` wi
 Migrations are written to be applied before the new code runs, so a rollback of the code is `fly deploy --image <previous image>`
 as long as the migration was additive (adds, does not drop).
 
+## Demo data: reset
+
+The deployed demo is for people to play with; reset it after a review or a showing. `demo:reset` deletes the demo organizations
+("Север Климат", "Алтын Холод") with all their rows (including their audit records) and photo files, and creates them again with the
+shared demo password:
+
+```sh
+# on Fly.io
+fly ssh console -a <app> -C "env SEED_PASSWORD=<demo password> ops-script prisma/demo-reset.ts --i-understand-this-deletes-demo-data"
+# anywhere else: pnpm demo:reset --i-understand-this-deletes-demo-data   (needs DATABASE_URL, STORAGE_DIR and SEED_PASSWORD)
+```
+
+Safeguards: the flag, a password of 12+ characters, and the identity check: only an organization with a demo name whose users are
+exactly the seed's users is touched; any other user in it, or any organization that merely has a demo name, makes the command
+refuse before anything is deleted. It does not unlock `pnpm db:seed` in production. Run on the live demo on 2026-12-15 (after
+the smoke test): deleted 20 rows and 1 photo file of one organization and 7 rows of the other, the volume was empty afterwards and the
+smoke test passed again. Users who are not demo users are never deleted: do not put a real person into a demo organization.
+
 ## Headers and HTTPS
 
 TLS and HSTS belong to the platform: Fly terminates TLS and, with `force_https = true`, redirects http to https and sends
@@ -98,7 +116,8 @@ Caddy) add HSTS there, and set `TRUST_PROXY=true` only if that proxy appends the
 | `APP_URL`                                  | public https origin; QR stickers and report links are built from it, changing it breaks printed stickers |
 | `STORAGE_DIR`                              | uploads directory (`/data/uploads` in the image; must be a persistent volume)           |
 | `SIGNUP_ENABLED`                           | `true`/`false`; default false in production                                             |
-| `TRUST_PROXY`                              | `true` only behind exactly one proxy that appends to `X-Forwarded-For`                  |
+| `TRUST_PROXY`                              | `true` only when every request passes through a proxy that writes the client address header itself |
+| `CLIENT_IP_HEADER`                         | which header carries it: default `x-forwarded-for` (last entry); `fly-client-ip` on Fly.io |
 | `BOOTSTRAP_*`, `SEED_PASSWORD`             | only for the one-off commands; never stored                                             |
 
 ## Logs

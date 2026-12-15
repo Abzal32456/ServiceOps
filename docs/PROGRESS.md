@@ -35,7 +35,7 @@ Notes:
 - ~~**BLOCKER: open self-service sign-up.**~~ Resolved in "Production readiness" (2026-12-15): `SIGNUP_ENABLED` is false in
   production (404), the first administrator comes from `pnpm bootstrap:admin`, demo data from `pnpm db:seed:demo`.
 - ~~No login rate limiting or lockout.~~ Resolved there: 5 attempts per 15 minutes per e-mail + address, 429 with `Retry-After`.
-- Still open before real customers: nothing known; the first real deploy has not happened (docs/deploy.md is untested against Fly.io).
+- Still open before real customers: nothing known. The demo is deployed (https://serviceops-demo.fly.dev); card and spending alert are the owner's.
 
 ## Questions for customer interviews (ranked)
 
@@ -87,9 +87,9 @@ The other hypotheses are listed in the "Assumptions and gaps" of each slice and 
 - **Login throttle limits (accepted, ADR 0005).** The e-mail alone is the key when the proxy is not trusted, so anyone can lock a known user
   out for 15 minutes; a fixed window allows up to twice the limit around its boundary; many addresses are not limited. Needs proxy-level
   IP limits if abuse shows up. Also, `TRUST_PROXY=true` assumes exactly one proxy hop.
-- **The first deploy was not performed.** `fly.toml` and `docs/deploy.md` were written from the Fly docs and tested only through the
-  local production image (docker-compose.prod.yml). The CI workflow has not run on GitHub either (the repository has one commit on the remote).
-- **Large image (about 1.4 GB).** `node_modules` with Prisma and Next's SWC binaries dominates; `output: "standalone"` would shrink it. Not needed for one machine.
+- **Starter credit hides `min_machines_running = 1`.** Without a card Fly stops the machine five minutes after it starts, so the demo
+  sleeps and the first request takes about 10 s. Adding a card lifts it (ADR 0005, addendum).
+- **`/opt/ops` is 362 MB** (the Prisma tooling) in the otherwise small image; trimming it is optional.
 - **Backups are manual.** The scripts exist and a restore was verified locally; nothing runs them on a schedule, and nothing copies them off the host.
 - **Style CSP.** `style-src` keeps `'unsafe-inline'`. Hashing or nonces for styles is the next hardening step.
 
@@ -894,4 +894,27 @@ Not a numbered slice: a block of work to make the app deployable. Decisions and 
 - Whether the Developer Postgres plan (daily backups, pauses when idle) is enough for a demo, and whether the machine with 512 MB survives `next start`
   with photo uploads: measure on the first deploy.
 - Limits (5 attempts, 15 minutes, 500 photos, 3 GB volume) are guesses: **verify via interviews** what real companies need.
+
+## After the first deploy (2026-12-15)
+
+The demo is live at https://serviceops-demo.fly.dev (Fly.io, Frankfurt, one machine, Managed PostgreSQL Developer, 3 GB volume). Demo
+logins are in the README. Everything below was run and checked on that deployment unless it says otherwise.
+
+- **Deploy.** `docs/deploy.md` now lists the commands that really worked. `scripts/smoke.mjs` passed all steps on the live URL (login, work order,
+  assign, start, photo upload, a fake `.jpg` refused, complete, the report link opens without signing in, the public photo, a bare 404 for a
+  wrong link, closed sign-up, cookie flags, CSP). Not tested: the camera on a phone.
+- **Client address on Fly.** My `X-Forwarded-For` assumption was wrong (Fly puts the app's own address at its end); found by testing the
+  throttle on the live app. Fixed with `CLIENT_IP_HEADER=fly-client-ip`, proven live (see ADR 0005, addendum). The first CI failure was also a real bug,
+  not noise: `src/platform/storage.test.ts` scanned the whole `/tmp`, which is not readable on a GitHub runner; it now checks the places an
+  escape would write to.
+- **`demo:reset`.** Added, tested (5 tests incl. refusals) and run on the live demo; documented in `docs/operations.md`.
+- **Always-on machine.** `min_machines_running = 1` in `fly.toml` (about $3.7 a month, ADR 0005); not effective until a card is on the account.
+- **Standalone image.** `output: "standalone"` adopted: image 1.42 GB to 792 MB unpacked, 248 MB to 143 MB as Fly measures it, `fly deploy`
+  3 min 02 s to 2 min 25 s. Migrations, `ops-script` (seed-demo, bootstrap-admin, demo-reset) and the smoke test pass on it, locally and on Fly.
+  `parseWith` moved to `platform/parse.ts` so that the services do not import Next.
+- **Tests.** 570 tests in 41 files. `pnpm test`: 550 tests, 2 min 16 s. `pnpm test:integration`: 20 tests (`next dev` and the ops scripts), 20 s.
+  Together about 2 min 36 s on this machine (was 3 min 11 s for 561 tests before, measured with a `.env`-free environment). The split is clarity more than
+  speed: the time is the 550 sequential tests on one real database; a database per worker would be the next step.
+- **CI.** First run on GitHub (commit 1db466a): install 6 s, typecheck 4 s, lint 6 s, build 8 s, then the tests failed after about 1 minute because of the
+  `/tmp` scan above (job 1 min 51 s in total). The run time of a green CI is recorded below once it has passed.
 
