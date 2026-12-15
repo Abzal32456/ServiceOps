@@ -200,12 +200,19 @@ async function seedOne(db: PrismaClient, spec: DemoWorldSpec, now: Date): Promis
       const reports = await db.report.findMany({
         where,
         orderBy: { version: "asc" },
-        select: { id: true, revokedAt: true },
+        select: { id: true, revokedAt: true, snapshot: true },
       });
       for (const [index, row] of reports.entries()) {
+        // The frozen snapshot carries the times too: it must tell the same story as the work order, not "today".
+        const snapshot = {
+          ...(row.snapshot as Record<string, unknown>),
+          startedAt: started.toISOString(),
+          completedAt: completed.toISOString(),
+        };
         await db.report.update({
           where: { id: row.id },
           data: {
+            snapshot: snapshot as Prisma.InputJsonValue,
             createdAt: new Date(completed.getTime() + index * 3_600_000),
             ...(row.revokedAt ? { revokedAt: new Date(completed.getTime() + (index + 1) * 3_600_000) } : {}),
           },

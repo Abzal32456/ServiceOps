@@ -79,6 +79,9 @@ describe("seedDemoWorlds", () => {
         const token = live[0].url!.split("/r/")[1]!;
         const snapshot = await getPublicReport(token);
         expect(snapshot.workOrder.number).toBe(order.number);
+        // The snapshot tells the same story as the work order, not the time of seeding.
+        expect(snapshot.completedAt).toBe(order.completedAt!.toISOString());
+        expect(snapshot.startedAt).toBe(order.startedAt!.toISOString());
       }
     }
     expect({ active, revoked, reissued }).toEqual({ active: 6, revoked: 1, reissued: 1 });
