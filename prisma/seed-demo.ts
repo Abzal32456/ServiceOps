@@ -18,16 +18,16 @@ if (!process.argv.includes(CONFIRM_FLAG)) {
   console.error(`Refusing to create demo accounts without ${CONFIRM_FLAG}.`);
   process.exit(1);
 }
-// The demo world includes customer reports, whose links are built from APP_URL: fail now, not halfway through.
-if (!process.env["APP_URL"]) {
-  console.error("APP_URL is required (the public https:// address of the app): the demo world contains report links.");
-  process.exit(1);
-}
 const shared = process.env["SEED_PASSWORD"];
 if (!shared) {
   console.error(
     "SEED_PASSWORD is required (at least 12 characters); demo passwords are never generated or printed here.",
   );
+  process.exit(1);
+}
+// The demo world includes customer reports, whose links are built from APP_URL: fail now, not halfway through.
+if (!process.env["APP_URL"]) {
+  console.error("APP_URL is required (the public https:// address of the app): the demo world contains report links.");
   process.exit(1);
 }
 
