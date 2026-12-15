@@ -87,7 +87,8 @@ as long as the migration was additive (adds, does not drop).
 
 The deployed demo is for people to play with; reset it after a review or a showing. `demo:reset` deletes the demo organizations
 ("Север Климат", "Алтын Холод") with all their rows (including their audit records) and photo files, and creates them again with the
-shared demo password:
+shared demo password, and then builds the **demo world** again (5 customers, 12 sites, 24 assets, 20 work orders in every status with
+checklists, 15 generated photos, one revoked and one reissued report; ADR 0006), so the demo looks the same after every reset:
 
 ```sh
 # on Fly.io
@@ -99,7 +100,7 @@ Safeguards: the flag, a password of 12+ characters, and the identity check: only
 exactly the seed's users is touched; any other user in it, or any organization that merely has a demo name, makes the command
 refuse before anything is deleted. It does not unlock `pnpm db:seed` in production. Run on the live demo on 2026-12-15 (after
 the smoke test): deleted 20 rows and 1 photo file of one organization and 7 rows of the other, the volume was empty afterwards and the
-smoke test passed again. Users who are not demo users are never deleted: do not put a real person into a demo organization.
+smoke test passed again; after slice 12 the same command builds the world (about a minute, 225 rows and 15 photo files are deleted on the next reset). Users who are not demo users are never deleted: do not put a real person into a demo organization.
 
 ## Headers and HTTPS
 
@@ -118,6 +119,7 @@ Caddy) add HSTS there, and set `TRUST_PROXY=true` only if that proxy appends the
 | `SIGNUP_ENABLED`                           | `true`/`false`; default false in production                                             |
 | `TRUST_PROXY`                              | `true` only when every request passes through a proxy that writes the client address header itself |
 | `CLIENT_IP_HEADER`                         | which header carries it: default `x-forwarded-for` (last entry); `fly-client-ip` on Fly.io |
+| `DEMO_MODE`, `DEMO_PASSWORD`               | demo deployment only, default off: login buttons that fill in the public demo password, a banner and the tour; `true` without a 12+ character password refuses to start |
 | `BOOTSTRAP_*`, `SEED_PASSWORD`             | only for the one-off commands; never stored                                             |
 
 ## Logs

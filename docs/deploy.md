@@ -46,7 +46,9 @@ direct URL into the secret yourself.
 `--ha=false` creates one machine (a volume belongs to one machine, and starter credit allows three machines in total, counting
 the temporary release and builder machines). The release command (`/usr/local/bin/ops-migrate`, `prisma migrate deploy`) runs first on
 a temporary machine from the new image; if it fails nothing is switched. Measured on 2026-12-15: about 2.5 minutes, image 143 MB
-compressed (Fly's number; 792 MB unpacked locally). Then `& $fly status -a serviceops-demo` and
+compressed (Fly's number; 792 MB unpacked locally). For the demo the app also needs `DEMO_MODE = "true"` (already in `fly.toml`) and the
+public demo password as a secret, before the deploy: `& $fly secrets set DEMO_PASSWORD=<demo password> -a serviceops-demo --stage`
+(`DEMO_MODE=true` without it makes the app refuse to start, on purpose). Then `& $fly status -a serviceops-demo` and
 `curl https://serviceops-demo.fly.dev/api/health`.
 
 ## 3. Demo data (public demo accounts)
@@ -58,6 +60,10 @@ one shared password, which is public by design (it goes into the README), at lea
 & $fly ssh console -a serviceops-demo -C "env SEED_PASSWORD=<password> ops-script prisma/seed-demo.ts --i-understand-this-creates-demo-accounts"
 ```
 
+`seed-demo` and `demo:reset` also build the whole demo world (customers, sites, equipment, 20 work orders with checklists, photos and reports,
+ADR 0006); `seed-demo` only for an organization that has no customers yet, `demo:reset` always from scratch. If `fly ssh console` times out
+("tunnel unavailable", seen on 2026-12-15), the same command works through the API with
+`& $fly machine exec <machine-id> -a serviceops-demo --timeout 240 "env SEED_PASSWORD=<password> ops-script prisma/demo-reset.ts --i-understand-this-deletes-demo-data"`.
 If the machine is stopped, `fly ssh console` refuses: `& $fly machine start <machine-id> -a serviceops-demo`
 (`& $fly machine list -a serviceops-demo`) and retry. For a **real** organization instead of the demo accounts:
 

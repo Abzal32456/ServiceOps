@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-15
+Updated: 2026-12-15 (slice 12)
 
 ## Slice plan (revised after approval)
 
@@ -19,8 +19,8 @@ Capacity: 15-20 h/week. Estimates are net of buffer, +/-30%.
 | -- | **Decision point:** live demo hosting (Fly/Railway + volume vs Cloudflare R2) | | | | |
 | 9 | Photos (Storage interface, upload, authorized download) + min photos on completion | 12 | | ~103 | **Done, awaiting review** |
 | 10 | Completion rules (required checklist items, min photos) on top of slice 7 | 4 | | ~107 | Already delivered: required items in slice 8, min photos in slice 9 (nothing left, to be removed from the plan) |
-| 11 | PDF report on top of the HTML report (bundled font, photos) | 12 | | ~119 | |
-| 12 | Demo hardening: seed data, asset history, README screenshots, smoke checklist, deploy | 8-12 | | ~130 | |
+| 11 | PDF report on top of the HTML report (bundled font, photos) | 12 | | ~119 | **Postponed on purpose** until customer interviews: what a customer wants to receive (PDF, a link, e-mail) is a hypothesis; the HTML report and its link already cover the loop |
+| 12 | Demo polishing: DEMO_MODE, demo world, 404/500/empty states, README screenshots, deploy | 8-12 | | ~130 | **Done, awaiting review** |
 
 Actual hours are filled in by the developer after each slice; the estimates are not re-baselined when they turn out wrong.
 
@@ -918,4 +918,46 @@ logins are in the README. Everything below was run and checked on that deploymen
 - **CI.** First run on GitHub (commit 1db466a): install 6 s, typecheck 4 s, lint 6 s, build 8 s, then the tests failed after about 1 minute because of the
   `/tmp` scan above (job 1 min 51 s in total). Green run on commit 79f727d: **2 min 11 s** in total (setup and Postgres container 15 s, install 6 s, typecheck 4 s, lint 6 s, build 9 s,
   `pnpm test` 52 s, `pnpm test:integration` 11 s). The GitHub runner runs the tests faster than this machine (52 s against 2 min 16 s).
+
+## Slice 12: demo polishing (2026-12-15)
+
+Goal: a person opens the link and, in two minutes and without instructions, sees the whole loop. Slice 11 (the PDF report) is **not**
+part of this: it is postponed until the customer interviews (the plan table says why). Decisions: [ADR 0006](decisions/0006-demo-mode.md).
+
+### Delivered
+
+- **`DEMO_MODE`** (default off, `true` on the live deploy, the public password is the secret `DEMO_PASSWORD`). Only with it the login page shows three
+  buttons (dispatcher / technician / administrator) that fill the email and the public password into the normal form (a plain GET form, no client
+  code; the person still presses "Войти", so the throttle and the sessions work as usual), the app shows a "demo data" banner, and the dashboard a
+  four-line tour. Strict: anything but `true`, or a missing/short password, means off, and `true` without a password refuses to start. Tests: unit tests of
+  the switch, and a real server started with the mode off (also with `DEMO_PASSWORD` set) whose HTML and every script are searched for the buttons, the
+  banner, the tour, the password and the demo account (nothing found), and with it on (found, only the three listed accounts can be filled in).
+  A first version with a client component leaked the button texts into a shared script chunk; the test caught it and the buttons became a server-rendered form.
+- **Demo world** (`src/seed/demo-world*.ts`): "Север Климат" with 5 customers, 12 sites, 24 assets, 20 work orders (3 new, 4 assigned, 3 in progress, 8 completed,
+  2 cancelled), 7 of the completed ones with checklist answers, 15 generated photos, a report for each completed one (6 active, 1 revoked, 1 reissued with the old version revoked);
+  "Алтын Холод" small (1 customer, 2 assets, 2 orders) to show isolation. Built through the real services; only timestamps are moved back (and the report
+  snapshot times with them), so the history spans 40 days. Photos are drawn in code (`demo-photos.ts`, PNG via `node:zlib`, no dependency, no people, no text).
+  `demo:reset` and `seed-demo` build it; `seed-demo` skips an organization that already has customers. 8 tests, incl. counts per status, reports, asset history, isolation, idempotence and reset.
+- **Unhappy paths and basics:** Russian 404 (inside the app layout and outside it), 500 (`error.tsx`, `global-error.tsx`; shows only Next's short code, never the message),
+  a loading skeleton for the app, empty lists with a hint and the action button when the role may (customers, sites, assets, work orders, "My work orders",
+  asset history, the site picker of a new work order), a skip link, a labelled main menu, a visible keyboard focus on links, filters stacked on a narrow screen. The dashboard now shows
+  counts by status (links into the filtered list) instead of the old placeholder. Component tests for the 404, 500 and empty state (`*.test.tsx` is now included by vitest).
+- **Repo:** `LICENSE` (MIT); `.github` has only the CI workflow (no templates), unchanged: it already runs typecheck, lint, build and both test commands.
+- **README:** 8 screenshots taken in the built-in browser on the live demo (`docs/images`, 800 px wide so that text stays sharp; the 375 px ones at 1:1), a mermaid
+  diagram, key decisions with ADR links, "What I would do next", limitations. `docs/WALKTHROUGH.md` updated (Russian), with the answer to "what would you do differently
+  and what is unfinished".
+
+### Numbers
+
+- Tests: 592 in 44 files (`pnpm test`: 570 in 2 min 27 s here; `pnpm test:integration`: 22 in 36 s). Typecheck, lint and `next build` clean.
+- Checked at 375 px (login, technician list and checklist, work order list and card, 404) and at 800 px (dashboard, list, card, report, asset page) in the browser pane. **Not** checked at a real
+  1280 px: the pane's screenshots are limited to 800 px, so wide-screen layout was read from the code (one `max-w-3xl` column), not seen.
+
+### Assumptions and gaps (slice 12)
+
+- The tour (four lines) and the demo data are guesses at what makes the loop obvious: **verify via interviews** with the first people who open the demo (what they clicked first, where they got stuck).
+- The demo password is in the README and in the login form's field after a button press: fine for fictional data, wrong for anything else; the switch must never be on for real data.
+- The generated pictures are schematic drawings; a real technician's photos (blur, light, EXIF) are not represented.
+- A reset removes what visitors created; no per-visitor data separation exists.
+- Not tested: a screen reader (labels and roles were added and read from the accessibility tree only), and the 500 page in a browser (covered by a component test, not by forcing a failure).
 

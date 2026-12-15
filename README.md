@@ -8,9 +8,12 @@ checklist and takes photos on a phone-sized web page, and the system produces a 
 ## Demo
 
 **https://serviceops-demo.fly.dev**: a live deployment on Fly.io (Frankfurt), one machine, Managed PostgreSQL, a volume for the photos.
-Self-service sign-up is closed there, so these are the accounts. **They are public demo accounts with public demo data (fictional
-company, `.test` e-mails); do not enter real personal or customer information.** The demo is reset from time to time and anything
-you create may disappear.
+The login page has three buttons (**dispatcher / technician / administrator**) that fill in the form; press "Войти". The first request after
+a quiet period can take about 10 seconds while the machine wakes up (see [docs/deploy.md](docs/deploy.md), "Starter credit").
+
+The demo is a lived-in fictional world: 5 customers, 12 sites, 24 pieces of equipment and 20 work orders in every status, with
+checklists, photos and customer reports. **Everything is fictional (`.test` e-mails, invented companies and phone numbers) and public; do not
+enter real personal or customer information.** It is reset from time to time and anything you create may disappear.
 
 | Role | E-mail | Password |
 | --- | --- | --- |
@@ -19,14 +22,67 @@ you create may disappear.
 | Technician | `technician@sever-klimat.test` | `ytAgPsQjmdysGWvuDc2R` |
 
 (Organization "Север Климат"; a second one, "Алтын Холод", has the same roles under `@altyn-holod.test`, to see that organizations
-do not see each other's data.) Try the loop: sign in as the dispatcher, create a work order and assign the technician; sign in as the
+do not see each other's data.) The two-minute tour: as the dispatcher open a new work order and assign the technician; sign in as the
 technician (best on a phone), start it, fill the checklist, take photos and complete it; as the dispatcher open the work order and copy
-the report link. The first request after a quiet period can take about 10 seconds while the machine wakes up (see
-[docs/deploy.md](docs/deploy.md), "Starter credit").
+the report link; open any asset to see its QR code and service history. The dashboard repeats this in four lines.
 
 The user interface and the customer report are in Russian; code, comments and documentation are in English. The long-term vision is in
 [docs/PLAN.md](docs/PLAN.md) (a reference, not a to-do list); the rules, the current scope and the history are in [CLAUDE.md](CLAUDE.md)
 and [docs/PROGRESS.md](docs/PROGRESS.md). A guided tour of the code (in Russian): [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
+
+## Screenshots
+
+All taken on the live demo data.
+
+| | |
+| --- | --- |
+| ![Dashboard with the demo tour and work orders by status](docs/images/01-dashboard.jpg) | ![The work order list with status and priority filters](docs/images/02-work-orders.jpg) |
+| **Dashboard** (dispatcher): the tour and counts by status | **Work orders**: search, filters, status and priority |
+| ![A completed work order](docs/images/03-work-order.jpg) | ![The checklist answers and photos of a completed work order](docs/images/04-checklist-photos.jpg) |
+| **Work order card**: who, where, which asset, when | **Checklist and photos** attached to the work order |
+| ![The customer report](docs/images/05-customer-report.jpg) | ![An asset page with its QR code and history](docs/images/06-asset-qr.jpg) |
+| **Customer report** at `/r/<token>`, no sign-in needed | **Asset page**: QR sticker and service history |
+| ![The technician's list at 375 px](docs/images/07-technician-mobile.jpg) | ![The checklist on a phone, 375 px](docs/images/08-checklist-mobile.jpg) |
+| **Technician, 375 px**: "My work orders" | **Checklist on a phone**: big buttons, answers autosave |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    D[Dispatcher / admin] --- T[Technician, phone]
+    C[Customer: report link]
+  end
+  Browser -->|HTTPS| P[proxy.ts: CSP with nonce]
+  P --> R[App Router pages and route handlers<br/>apiRoute: Origin check, error mapping]
+  R --> S[Domain services<br/>src/modules/*: rules, state machine, audit]
+  S --> DB[(PostgreSQL<br/>every row has organization_id)]
+  S --> ST[Storage interface<br/>photos on a volume]
+  S -.->|same transaction| A[(audit_log)]
+```
+
+Pages and routes contain no business logic: they parse input with Zod and call a service; a service takes an `AuthContext` and filters every
+query by its organization. More in "Architecture in one minute" below.
+
+## Key decisions
+
+| Decision | Why | Where |
+| --- | --- | --- |
+| Modular monolith, strict TypeScript, Zod at the edges, RLS deferred | One developer, transactions across modules, nothing to operate | [ADR 0001](docs/decisions/0001-architecture-and-tooling.md) |
+| PDF with `@react-pdf/renderer`, decided after a spike; the HTML report ships first | The report is a frozen snapshot, so the format can change without touching the data; closing a work order never depends on PDF generation | [ADR 0002](docs/decisions/0002-pdf-generation.md) |
+| Archive instead of delete | History (work orders, reports) must keep pointing at something | [ADR 0003](docs/decisions/0003-archiving-instead-of-deleting.md) |
+| Fly.io: one machine, a volume and managed Postgres | Cheapest honest place for a stateful demo; photos need a disk | [ADR 0004](docs/decisions/0004-hosting-platform.md) |
+| Closed sign-up, login throttle, photo quota, CSP with nonce, standalone image | What must be true before a public URL exists | [ADR 0005](docs/decisions/0005-production-readiness.md) |
+| Demo mode: buttons that fill the form, strict switch, demo world built by the real services | A recruiter should see the loop without instructions, and a real deployment must not carry any of it | [ADR 0006](docs/decisions/0006-demo-mode.md) |
+
+## What I would do next
+
+1. **Customer interviews first.** Most numbers here (minimum photos, checklist items, whether a started job can be reassigned, whether offline is needed) are
+   hypotheses marked "verify via interviews" in [docs/PROGRESS.md](docs/PROGRESS.md); the ranked list of questions is there.
+2. **PDF report** on top of the HTML one (slice 11, deliberately postponed: its shape depends on what customers actually want to receive).
+3. **QR reissue:** a QR token is permanent today; an admin action that replaces it and writes an audit record is the first piece of technical debt to pay.
+4. **Mobile app and offline mode,** only if the interviews show technicians work without a connection (basements, cold rooms).
+5. Audit log made immutable in the database, user management screens, scheduled backups copied off the host.
 
 ## Features (Phase 1)
 
@@ -50,6 +106,7 @@ and [docs/PROGRESS.md](docs/PROGRESS.md). A guided tour of the code (in Russian)
 - No SLA, inventory, integrations, notifications or AI; no Redis, queues or object storage (photos live on a local volume behind a three-method `Storage` interface).
 - Tenant isolation is checked in the application and by tests, not by database row-level security.
 - One server instance (photos are on one volume). Backups are scripts you run; see [docs/operations.md](docs/operations.md).
+- The demo data is fictional and generated; the generated pictures are schematic drawings, not photographs of real equipment.
 - Everything that depends on real customers (photo counts, reassignment of started jobs, offline need, limits) is a hypothesis marked
   "verify via interviews" in the progress notes.
 
@@ -106,8 +163,8 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `pnpm test:integration`                            | The `*.integration.test.ts` files: a real `next dev` server and the ops scripts (about 20 seconds)        |
 | `pnpm db:migrate` / `pnpm db:deploy`               | Create and apply a migration in development / apply existing migrations                                   |
 | `pnpm db:seed`                                     | Two demo organizations for development (refuses to run in production)                                     |
-| `pnpm db:seed:demo`                                | Same data for a public demo; needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`        |
-| `pnpm demo:reset`                                  | Deletes the demo organizations (rows and photos) and creates them again; needs `--i-understand-this-deletes-demo-data` and `SEED_PASSWORD`; touches nothing that is not pure demo data |
+| `pnpm db:seed:demo`                                | Same users, plus the demo world, for a public demo; needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`        |
+| `pnpm demo:reset`                                  | Deletes the demo organizations (rows and photos) and builds them again with the whole demo world; needs `--i-understand-this-deletes-demo-data` and `SEED_PASSWORD`; touches nothing that is not pure demo data |
 | `pnpm bootstrap:admin`                             | First organization and administrator (`BOOTSTRAP_ORGANIZATION`, `BOOTSTRAP_ADMIN_EMAIL`; password generated or from a variable) |
 
 ## Configuration
@@ -122,6 +179,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `TRUST_PROXY`            | `true` only when every request passes through a proxy that writes the client-address header itself   |
 | `CLIENT_IP_HEADER`       | Header with the client address when `TRUST_PROXY=true`: `x-forwarded-for` (default, last entry) or e.g. `fly-client-ip` on Fly.io |
 | `SEED_PASSWORD`          | Shared password for seeded users (12+ characters)                                                    |
+| `DEMO_MODE`, `DEMO_PASSWORD` | Demo deployment only (default off): login buttons that fill in `DEMO_PASSWORD`, a demo banner and the tour; `true` without a 12+ character password refuses to start |
 
 ## Architecture in one minute
 
@@ -151,3 +209,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | qrcode                                                                            | Renders the asset QR code as a PNG on the server (a 12-line type declaration lives in `src/types/qrcode.d.ts`) |
 | vitest                                                                            | Test runner (chosen stack)                                                                                    |
 | eslint, eslint-config-next, prettier                                              | Linting, the module-boundary rule, one formatter                                                              |
+
+## License
+
+[MIT](LICENSE).
