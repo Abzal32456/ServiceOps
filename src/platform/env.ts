@@ -102,6 +102,15 @@ export function isProxyTrusted(source: Record<string, string | undefined> = proc
   return parsed.success && parsed.data === true;
 }
 
+/**
+ * Which request header carries the client address when TRUST_PROXY=true (CLIENT_IP_HEADER). Default x-forwarded-for;
+ * Fly.io needs fly-client-ip (see src/platform/client-ip.ts). A value that is not a plain header name is ignored.
+ */
+export function clientIpHeader(source: Record<string, string | undefined> = process.env): string {
+  const value = source["CLIENT_IP_HEADER"]?.trim().toLowerCase();
+  return value && /^[a-z0-9-]{1,64}$/.test(value) ? value : "x-forwarded-for";
+}
+
 let cached: Env | undefined;
 
 /** The validated settings of the running process. */

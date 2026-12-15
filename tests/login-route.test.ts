@@ -49,4 +49,22 @@ describe("POST /api/auth/login throttling over HTTP", () => {
     // Another real client is not affected.
     expect((await post(org.email, { "x-forwarded-for": "203.0.113.51" })).status).toBe(401);
   });
+
+  it("with CLIENT_IP_HEADER=fly-client-ip (Fly.io) the address in that header is the key and X-Forwarded-For is ignored", async () => {
+    vi.stubEnv("TRUST_PROXY", "true");
+    vi.stubEnv("CLIENT_IP_HEADER", "fly-client-ip");
+    const org = await createOrg("Fly");
+    // Fly puts its own address at the end of X-Forwarded-For for every client: it must not separate or merge anyone.
+    const fromOne = await statuses(7, org.email, (i) => ({
+      "fly-client-ip": "203.0.113.60",
+      "x-forwarded-for": `10.0.0.${i}, 66.241.124.5`,
+    }));
+    expect(fromOne).toEqual([401, 401, 401, 401, 401, 429, 429]);
+    // Another client of the same user name (other Fly-Client-IP, same X-Forwarded-For tail) is not blocked ...
+    expect((await post(org.email, { "fly-client-ip": "203.0.113.61", "x-forwarded-for": "66.241.124.5" })).status).toBe(
+      401,
+    );
+    // ... and the first client is still blocked for any other e-mail only if it uses that e-mail: a different one is fine.
+    expect((await post("someone-else@example.test", { "fly-client-ip": "203.0.113.60" })).status).toBe(401);
+  });
 });

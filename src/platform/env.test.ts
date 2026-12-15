@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
+import { clientIpHeader, isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
 
 const parse = (APP_URL: string | undefined, NODE_ENV?: string) => parseEnv({ APP_URL, NODE_ENV });
 
@@ -73,5 +73,17 @@ describe("SIGNUP_ENABLED and TRUST_PROXY", () => {
     expect(isProxyTrusted({ TRUST_PROXY: "yes" })).toBe(false);
     expect(isProxyTrusted({ TRUST_PROXY: "TRUE" })).toBe(true);
     expect(parseEnv(base).TRUST_PROXY).toBe(false);
+  });
+});
+
+describe("clientIpHeader", () => {
+  it("defaults to x-forwarded-for and accepts a plain header name in any case", () => {
+    expect(clientIpHeader({})).toBe("x-forwarded-for");
+    expect(clientIpHeader({ CLIENT_IP_HEADER: " Fly-Client-IP " })).toBe("fly-client-ip");
+  });
+
+  it("ignores anything that is not a header name", () => {
+    expect(clientIpHeader({ CLIENT_IP_HEADER: "x forwarded" })).toBe("x-forwarded-for");
+    expect(clientIpHeader({ CLIENT_IP_HEADER: "a:b\r\nX: y" })).toBe("x-forwarded-for");
   });
 });

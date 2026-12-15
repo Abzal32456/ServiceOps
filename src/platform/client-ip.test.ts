@@ -21,4 +21,13 @@ describe("clientIp", () => {
     expect(clientIp(headers("not an address"), true)).toBeNull();
     expect(clientIp(headers("1.2.3.4, <script>"), true)).toBeNull();
   });
+
+  it("reads another header as one single address (Fly-Client-IP) and ignores X-Forwarded-For then", () => {
+    const h = new Headers({ "fly-client-ip": "203.0.113.9", "x-forwarded-for": "1.1.1.1, 66.241.124.5" });
+    expect(clientIp(h, true, "fly-client-ip")).toBe("203.0.113.9");
+    expect(clientIp(h, true)).toBe("66.241.124.5");
+    expect(clientIp(h, false, "fly-client-ip")).toBeNull();
+    expect(clientIp(new Headers({ "fly-client-ip": "1.2.3.4, 5.6.7.8" }), true, "fly-client-ip")).toBeNull();
+    expect(clientIp(new Headers(), true, "fly-client-ip")).toBeNull();
+  });
 });
