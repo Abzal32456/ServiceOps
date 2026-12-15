@@ -916,5 +916,6 @@ logins are in the README. Everything below was run and checked on that deploymen
   Together about 2 min 36 s on this machine (was 3 min 11 s for 561 tests before, measured with a `.env`-free environment). The split is clarity more than
   speed: the time is the 550 sequential tests on one real database; a database per worker would be the next step.
 - **CI.** First run on GitHub (commit 1db466a): install 6 s, typecheck 4 s, lint 6 s, build 8 s, then the tests failed after about 1 minute because of the
-  `/tmp` scan above (job 1 min 51 s in total). The run time of a green CI is recorded below once it has passed.
+  `/tmp` scan above (job 1 min 51 s in total). Green run on commit 79f727d: **2 min 11 s** in total (setup and Postgres container 15 s, install 6 s, typecheck 4 s, lint 6 s, build 9 s,
+  `pnpm test` 52 s, `pnpm test:integration` 11 s). The GitHub runner runs the tests faster than this machine (52 s against 2 min 16 s).
 
