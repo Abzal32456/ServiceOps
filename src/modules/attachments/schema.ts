@@ -4,7 +4,6 @@ import { z } from "zod";
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTOS_PER_WORK_ORDER = 20;
 export const MAX_CAPTION_LENGTH = 200;
-const MAX_FILE_NAME_LENGTH = 100;
 
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export type PhotoType = (typeof PHOTO_TYPES)[number];
@@ -36,24 +35,10 @@ function cleanText(raw: string): string | null {
 }
 
 /**
- * A file name as it may be displayed: only the last path component (both kinds of separator), no invisible
- * characters, no `<>"`, no leading dots, at most 100 characters; null if nothing is left. It is display text only:
- * it never becomes part of a storage key or a path.
+ * What accompanies the file: an optional caption, cleaned here so the service only sees a clean value. The name
+ * the client gave the file is not accepted at all: it is not stored and never part of a path.
  */
-export function cleanFileName(raw: string): string | null {
-  const last = raw.split(/[\\/]/).pop() ?? "";
-  const text = cleanText(last.replace(/[<>"]/g, ""));
-  const withoutDots = text?.replace(/^\.+/, "").trim() ?? "";
-  return withoutDots === "" ? null : Array.from(withoutDots).slice(0, MAX_FILE_NAME_LENGTH).join("");
-}
-
-/** What accompanies the file: both parts are optional and cleaned here, so the service only sees clean values. */
 export const photoMetaInput = z.object({
-  originalName: z
-    .string()
-    .max(1000, "too_long")
-    .nullish()
-    .transform((value) => (value ? cleanFileName(value) : null)),
   caption: z
     .string()
     .max(1000, "too_long")

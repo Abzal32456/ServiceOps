@@ -318,8 +318,6 @@ model Attachment {
   storageKey     String   @unique @map("storage_key")
   contentType    String   @map("content_type")
   sizeBytes      Int      @map("size_bytes")
-  // Cleaned of control characters and path parts; display only.
-  originalName   String?  @map("original_name")
   caption        String?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

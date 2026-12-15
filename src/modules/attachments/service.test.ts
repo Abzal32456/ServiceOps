@@ -99,7 +99,7 @@ describe("uploadPhoto", () => {
   it("stores the file under {orgId}/{yyyy}/{uuid}, writes the row and an audit record without the file", async () => {
     const order = await toStarted();
     const bytes = JPEG(100);
-    const photo = await upload(order.id, tech1, bytes, { originalName: "IMG_0001.jpg", caption: " Шильдик " });
+    const photo = await upload(order.id, tech1, bytes, { caption: " Шильдик " });
 
     expect(photo).toMatchObject({ contentType: "image/jpeg", sizeBytes: bytes.length, caption: "Шильдик" });
     const row = await db.attachment.findUniqueOrThrow({ where: { id: photo.id } });
@@ -108,7 +108,6 @@ describe("uploadPhoto", () => {
       organizationId: tech1.organizationId,
       workOrderId: order.id,
       uploadedById: tech1.userId,
-      originalName: "IMG_0001.jpg",
     });
     expect(Buffer.from(await storage.get(row.storageKey)).equals(bytes)).toBe(true);
 
@@ -124,15 +123,15 @@ describe("uploadPhoto", () => {
     expect(JSON.stringify(audit[0])).not.toContain("IMG_0001");
   });
 
-  it("decides the type from the bytes: a text file called .jpg is refused, a PNG called .txt is accepted", async () => {
+  it("decides the type from the bytes alone: text pretending to be a photo is refused, a PNG is a PNG", async () => {
     const order = await toStarted();
-    const fake = await rejection(upload(order.id, tech1, TEXT(), { originalName: "photo.jpg" }));
+    const fake = await rejection(upload(order.id, tech1, TEXT()));
     expect(fake).toBeInstanceOf(AppError);
     expect(fake).toMatchObject({ status: 415, code: "unsupported_file_type" });
     expect(await storedFiles()).toEqual([]);
     expect(await db.attachment.count()).toBe(0);
 
-    const png = await upload(order.id, tech1, PNG(), { originalName: "notes.txt" });
+    const png = await upload(order.id, tech1, PNG());
     expect(png.contentType).toBe("image/png");
   });
 
@@ -193,17 +192,14 @@ describe("uploadPhoto", () => {
     expect(await storedFiles()).toHaveLength(1);
   });
 
-  it("never puts the client's file name into a path: traversal names are cleaned and only the key is used", async () => {
+  it("names the stored file by its key alone: {orgId}/{year}/{uuid}, nothing the client sent is in the path", async () => {
     const order = await toStarted();
-    const photo = await upload(order.id, tech1, JPEG(), { originalName: "../../../../etc/passwd" });
+    const photo = await upload(order.id, tech1, JPEG(), { caption: "../../../../etc/passwd" });
     const row = await db.attachment.findUniqueOrThrow({ where: { id: photo.id } });
-    expect(row.originalName).toBe("passwd");
+    expect(row.storageKey).toMatch(new RegExp(`^${tech1.organizationId}/\\d{4}/[0-9a-f-]{36}$`));
     expect(row.storageKey).not.toContain("passwd");
-    expect(row.storageKey).not.toContain("..");
     // The one file on disk is named by its uuid and sits below {orgId}/{year}.
     expect(await storedFiles()).toEqual([row.storageKey.split("/")[2]]);
-    const win = await upload(order.id, tech1, JPEG(), { originalName: "..\\..\\Windows\\win.ini" });
-    expect((await db.attachment.findUniqueOrThrow({ where: { id: win.id } })).originalName).toBe("win.ini");
   });
 
   it("cleans the caption and refuses one over 200 characters", async () => {
@@ -332,7 +328,7 @@ describe("photo responses", () => {
 describe("deletePhoto", () => {
   it("removes the row and the file and writes an audit record without the file", async () => {
     const order = await toStarted();
-    const photo = await upload(order.id, tech1, JPEG(), { originalName: "secret-name.jpg" });
+    const photo = await upload(order.id, tech1, JPEG(), { caption: "secret-caption" });
     await deletePhoto(tech1, order.id, photo.id);
     expect(await db.attachment.count()).toBe(0);
     expect(await storedFiles()).toEqual([]);
@@ -341,7 +337,7 @@ describe("deletePhoto", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ actorUserId: tech1.userId, after: null });
     expect(audit[0]!.before).toMatchObject({ photoId: photo.id, photoCount: 1 });
-    expect(JSON.stringify(audit[0])).not.toContain("secret-name");
+    expect(JSON.stringify(audit[0])).not.toContain("secret-caption");
   });
 
   it("is for the assigned technician only: roles forbidden, other technician and other organization 404", async () => {
@@ -593,7 +589,7 @@ describe("photos in the report and on the public page", () => {
 
   it("the audit trail of a work order shows upload, delete and completion, in order, without any file content", async () => {
     const order = await toStarted();
-    const a = await upload(order.id, tech1, JPEG(), { originalName: "private-name.jpg" });
+    const a = await upload(order.id, tech1, JPEG(), { caption: "private-caption" });
     await upload(order.id);
     await deletePhoto(tech1, order.id, a.id);
     await complete(order.id);
@@ -604,6 +600,6 @@ describe("photos in the report and on the public page", () => {
       "photo_delete",
     ]);
     expect(actions.indexOf("complete")).toBeGreaterThan(actions.lastIndexOf("photo_delete"));
-    expect(JSON.stringify(await auditOf(order.id))).not.toContain("private-name");
+    expect(JSON.stringify(await auditOf(order.id))).not.toContain("private-caption");
   });
 });

@@ -13,7 +13,6 @@ export {
   MAX_CAPTION_LENGTH,
   PHOTO_TYPES,
   detectPhotoType,
-  cleanFileName,
   type PhotoType,
   type PhotoView,
 } from "./schema";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanFileName, detectPhotoType, photoMetaInput } from "./schema";
+import { detectPhotoType, photoMetaInput } from "./schema";
 
 const bytes = (...values: number[]) => Uint8Array.from(values);
 const ascii = (text: string) => Uint8Array.from(Buffer.from(text, "latin1"));
@@ -27,37 +27,17 @@ describe("detectPhotoType", () => {
   });
 });
 
-describe("cleanFileName", () => {
-  it("keeps only the last path component", () => {
-    expect(cleanFileName("IMG_0001.jpg")).toBe("IMG_0001.jpg");
-    expect(cleanFileName("../../../etc/passwd")).toBe("passwd");
-    expect(cleanFileName("..\\..\\Windows\\win.ini")).toBe("win.ini");
-    expect(cleanFileName("C:\\Users\\x\\photo 1.jpg")).toBe("photo 1.jpg");
-    expect(cleanFileName("a/b/")).toBeNull();
-  });
-
-  it("removes control, invisible and markup characters and leading dots", () => {
-    expect(cleanFileName("evil\u202Egnp.exe")).toBe("evil gnp.exe"); // right-to-left override
-    expect(cleanFileName("a\u0000b\nc.jpg")).toBe("a b c.jpg");
-    expect(cleanFileName('<img src=x onerror="alert(1)">.jpg')).toBe("img src=x onerror=alert(1).jpg");
-    expect(cleanFileName("...hidden")).toBe("hidden");
-    expect(cleanFileName("..")).toBeNull();
-    expect(cleanFileName("   ")).toBeNull();
-  });
-
-  it("is at most 100 characters long", () => {
-    expect(Array.from(cleanFileName("я".repeat(500))!)).toHaveLength(100);
-  });
-});
-
 describe("photoMetaInput", () => {
-  it("cleans the name and the caption and turns blanks into null", () => {
-    expect(photoMetaInput.parse({ originalName: "../x.jpg", caption: "  Шильдик \u202E\n компрессора " })).toEqual({
-      originalName: "x.jpg",
+  it("cleans the caption and turns blanks into null", () => {
+    expect(photoMetaInput.parse({ caption: "  Шильдик \u202E\n компрессора " })).toEqual({
       caption: "Шильдик компрессора",
     });
-    expect(photoMetaInput.parse({})).toEqual({ originalName: null, caption: null });
-    expect(photoMetaInput.parse({ originalName: null, caption: "   " })).toEqual({ originalName: null, caption: null });
+    expect(photoMetaInput.parse({})).toEqual({ caption: null });
+    expect(photoMetaInput.parse({ caption: "   " })).toEqual({ caption: null });
+  });
+
+  it("does not accept a file name at all: it is dropped, never kept", () => {
+    expect(photoMetaInput.parse({ originalName: "../../etc/passwd", caption: null })).toEqual({ caption: null });
   });
 
   it("limits the caption to 200 characters", () => {

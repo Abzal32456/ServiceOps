@@ -84,8 +84,6 @@ The other hypotheses are listed in the "Assumptions and gaps" of each slice and 
   decode / re-encode would close this; same decision as above.
 - **Local disk storage does not fit a stateless host.** `LocalDiskStorage` keeps files under `data/uploads` (or `STORAGE_DIR`). The hosting decision
   point after slice 8 must either give the app a persistent volume or add an S3-compatible `Storage` (the interface is three methods).
-- **`attachment.original_name` has no consumer.** The browser sends every file as `photo.jpg` after compression, and nothing displays the name. It
-  is stored (cleaned) because the slice asked for it; drop the column if it is still unused after the PDF slice.
 
 ## Slice 1: skeleton + authentication
 
@@ -755,7 +753,7 @@ a minimum number of photos before the job can be completed.
 
 Done:
 - **Prisma** (migration `attachments`): `attachment` (`organization_id`, `work_order_id`, `uploaded_by_id`, `storage_key` unique, `content_type`, `size_bytes`,
-  `original_name`, `caption`, `created_at`; index on organization + work order + created) and `min_photos integer not null default 0` on
+  `caption`, `created_at` (`original_name` existed in this slice and was dropped afterwards: nothing used it); index on organization + work order + created) and `min_photos integer not null default 0` on
   `checklist_template` and `checklist_result` (copied into the snapshot, frozen with the items; a later template edit changes nothing).
 - **Storage** (`platform/storage.ts`): interface `put / get / delete` with `LocalDiskStorage` below `STORAGE_DIR` (default `data/uploads`, in `.gitignore`, outside
   `public/`, so no file has a URL). A key is `{organizationId}/{yyyy}/{uuid}` and nothing else: the shape is checked on every call and the resolved path must stay
@@ -764,8 +762,8 @@ Done:
   (other roles 403; another technician, another organization or a missing work order the same 404; not started / completed 409 `invalid_status_transition`).
   The type is decided from the first bytes (JPEG, PNG, WebP): anything else is 415 `unsupported_file_type`, whatever the name or Content-Type says; a text file called
   `.jpg` is refused and a PNG called `.txt` is accepted. At most 10 MB (413 `file_too_large`; the body is cut off while it streams, `platform/body.ts`) and 20 photos per work
-  order (409 `photo_limit_reached`, re-checked under the row lock so two uploads racing for the last place cannot both win). The file name and the caption are cleaned
-  (last path component only, no control / invisible / bidi characters, no `<>"`, 100 / 200 characters); the name is display text and never part of a path.
+  order (409 `photo_limit_reached`, re-checked under the row lock so two uploads racing for the last place cannot both win). The caption is cleaned
+  (no control / invisible / bidi characters, 200 characters). The client's file name is not accepted at all (it was stored cleaned in this slice and the column was dropped later).
   Order: cheap refusals, then `put` of the file, then row + audit in one transaction; if the transaction fails for any reason the file is deleted again.
 - **Download** (`GET /api/work-orders/[id]/photos/[photoId]`): admin and dispatcher see any work order of their organization, a technician only their assigned one; everyone else
   (second technician, other organization, wrong work order, malformed id, vanished file) gets the same 404. Headers: `Content-Type` from the detected type, `X-Content-Type-Options: nosniff`,
@@ -838,8 +836,8 @@ UPDATE checklist_template SET min_photos = 1 WHERE name LIKE 'Диагности
 ### Trying the camera on a real phone (local network)
 
 1. Phone and computer on the same Wi-Fi (not a guest network: those often isolate clients). On the computer run `ipconfig` and take the IPv4 address of the Wi-Fi adapter
-   (on this machine `<LAN address>`; `<virtual adapter>` is a virtual adapter, not that).
-2. In `.env` add `DEV_ORIGINS=192.168.0.*` (your address pattern). Leave `APP_URL` as it is: it only builds QR and report links, so a copied report link will say `localhost`;
+   (not the virtual adapters of Docker, WSL or Hyper-V).
+2. In `.env` add `DEV_ORIGINS=192.168.*` (your address pattern). Leave `APP_URL` as it is: it only builds QR and report links, so a copied report link will say `localhost`;
    to open that link on the phone too, set `APP_URL=http://<LAN address>:3000` for this session (and put it back: QR stickers use it).
 3. Start the server for the network: `pnpm dev:lan` (stop `pnpm dev` first, both use port 3000). The first time Windows asks to allow Node.js through the firewall: allow **private** networks only.
 4. On the phone open `http://<LAN address>:3000`, sign in as the technician and open the started job. If the page loads but nothing reacts to taps, `DEV_ORIGINS` does not match the address.

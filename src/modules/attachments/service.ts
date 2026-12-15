@@ -105,8 +105,6 @@ export async function readPhotoFile(organizationId: string, workOrderId: string,
 
 export type PhotoUploadInput = {
   bytes: Uint8Array;
-  /** The name the client gave the file; cleaned, shown nowhere but kept for reference. */
-  originalName?: string | null;
   caption?: string | null;
 };
 
@@ -114,7 +112,7 @@ export type PhotoUploadInput = {
  * The assigned technician adds a photo to a work order that is in progress.
  * - The type comes from the file's first bytes (JPEG, PNG, WebP): 415 `unsupported_file_type` otherwise, whatever the
  *   name or the Content-Type says. At most 10 MB (413 `file_too_large`) and at most 20 photos per work order (409).
- * - The name and the caption are cleaned. The storage key is `{organizationId}/{yyyy}/{uuid}`; no name is in it.
+ * - The caption is cleaned. The client's file name is not used at all; the storage key is `{organizationId}/{yyyy}/{uuid}`.
  * - Order: the file is stored first, then the row and the audit record are written in one transaction. If that
  *   fails for any reason, the file is removed again, so a failed upload leaves neither a row nor a file.
  */
@@ -125,7 +123,7 @@ export async function uploadPhoto(
 ): Promise<PhotoView> {
   assertCan(ctx, "work_order:execute");
   const workOrderId = parseId(rawWorkOrderId);
-  const meta = parseWith(photoMetaInput, { originalName: input.originalName, caption: input.caption });
+  const meta = parseWith(photoMetaInput, { caption: input.caption });
 
   // Cheap refusals first, without a write: whose work order, which state, what file, how many.
   const order = await db.workOrder.findFirst({
@@ -157,7 +155,6 @@ export async function uploadPhoto(
           storageKey,
           contentType,
           sizeBytes: input.bytes.length,
-          originalName: meta.originalName,
           caption: meta.caption,
         },
       });

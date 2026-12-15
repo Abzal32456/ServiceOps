@@ -28,7 +28,6 @@ export const POST = apiRoute<Context>(async (request, { params }) => {
   const caption = form.get("caption");
   const photo = await uploadPhoto(ctx, id, {
     bytes: new Uint8Array(await file.arrayBuffer()),
-    originalName: file.name,
     caption: typeof caption === "string" ? caption : null,
   });
   return NextResponse.json(photo, { status: 201 });
