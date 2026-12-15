@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientIpHeader, isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
+import { clientIpHeader, getDemoLogin, isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
 
 const parse = (APP_URL: string | undefined, NODE_ENV?: string) => parseEnv({ APP_URL, NODE_ENV });
 
@@ -85,5 +85,32 @@ describe("clientIpHeader", () => {
   it("ignores anything that is not a header name", () => {
     expect(clientIpHeader({ CLIENT_IP_HEADER: "x forwarded" })).toBe("x-forwarded-for");
     expect(clientIpHeader({ CLIENT_IP_HEADER: "a:b\r\nX: y" })).toBe("x-forwarded-for");
+  });
+});
+
+describe("DEMO_MODE", () => {
+  const PASSWORD = "public-demo-pass-1";
+  const base = { APP_URL: "https://app.example.com" };
+
+  it("is off by default and nothing is returned for the login page", () => {
+    expect(parseEnv(base).DEMO_MODE).toBe(false);
+    expect(getDemoLogin({})).toBeNull();
+    expect(getDemoLogin({ DEMO_PASSWORD: PASSWORD })).toBeNull(); // a password alone does not turn it on
+    expect(getDemoLogin({ DEMO_MODE: "false", DEMO_PASSWORD: PASSWORD })).toBeNull();
+  });
+
+  it("needs the explicit value true and a long enough password; a typo means off", () => {
+    expect(getDemoLogin({ DEMO_MODE: "true", DEMO_PASSWORD: PASSWORD })).toEqual({ password: PASSWORD });
+    expect(getDemoLogin({ DEMO_MODE: "TRUE", DEMO_PASSWORD: PASSWORD })).toEqual({ password: PASSWORD });
+    expect(getDemoLogin({ DEMO_MODE: "yes", DEMO_PASSWORD: PASSWORD })).toBeNull();
+    expect(getDemoLogin({ DEMO_MODE: "true", DEMO_PASSWORD: "short" })).toBeNull();
+    expect(getDemoLogin({ DEMO_MODE: "true" })).toBeNull();
+  });
+
+  it("refuses to start with DEMO_MODE=true and no usable password", () => {
+    expect(() => parseEnv({ ...base, DEMO_MODE: "true" })).toThrow(/DEMO_PASSWORD/);
+    expect(() => parseEnv({ ...base, DEMO_MODE: "true", DEMO_PASSWORD: "short" })).toThrow(/DEMO_PASSWORD/);
+    expect(() => parseEnv({ ...base, DEMO_MODE: "maybe", DEMO_PASSWORD: PASSWORD })).toThrow(/DEMO_MODE/);
+    expect(parseEnv({ ...base, DEMO_MODE: "true", DEMO_PASSWORD: PASSWORD }).DEMO_MODE).toBe(true);
   });
 });

@@ -56,9 +56,18 @@ export const envSchema = z.object({
    * guarantees that every request passes through a proxy that overwrites them (Fly.io, Railway, nginx...).
    */
   TRUST_PROXY: flag,
+  /**
+   * Demo deployment: the login page offers one-click "sign in as" buttons that fill in the public demo password, and
+   * the app shows a "demo data" banner. Default off. The password is DEMO_PASSWORD, public by design (it is in the
+   * README), at least 12 characters; DEMO_MODE=true without it is a configuration error.
+   */
+  DEMO_MODE: flag,
+  DEMO_PASSWORD: z.string().optional(),
 });
 
-export type Env = { APP_URL: string; SIGNUP_ENABLED: boolean; TRUST_PROXY: boolean };
+export type Env = { APP_URL: string; SIGNUP_ENABLED: boolean; TRUST_PROXY: boolean; DEMO_MODE: boolean };
+
+export const MIN_DEMO_PASSWORD_LENGTH = 12;
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -76,6 +85,13 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
       problems.push("APP_URL: must use https:// in production");
     }
   }
+  if (
+    result.success &&
+    result.data.DEMO_MODE === true &&
+    (result.data.DEMO_PASSWORD ?? "").length < MIN_DEMO_PASSWORD_LENGTH
+  ) {
+    problems.push(`DEMO_PASSWORD: is required (at least ${MIN_DEMO_PASSWORD_LENGTH} characters) when DEMO_MODE=true`);
+  }
   if (problems.length > 0 || !result.success) {
     throw new Error(`Invalid environment configuration:\n- ${problems.join("\n- ")}`);
   }
@@ -83,6 +99,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     APP_URL: result.data.APP_URL,
     SIGNUP_ENABLED: result.data.SIGNUP_ENABLED ?? result.data.NODE_ENV !== "production",
     TRUST_PROXY: result.data.TRUST_PROXY ?? false,
+    DEMO_MODE: result.data.DEMO_MODE ?? false,
   };
 }
 
@@ -94,6 +111,18 @@ export function isSignupEnabled(source: Record<string, string | undefined> = pro
   const parsed = flag.safeParse(source["SIGNUP_ENABLED"]);
   if (!parsed.success) return false;
   return parsed.data ?? source["NODE_ENV"] !== "production";
+}
+
+/**
+ * The demo login settings, or null (the normal case). Strict like the other switches: only an explicit "true" together
+ * with a long enough DEMO_PASSWORD turns demo mode on, so nothing of it can appear by accident or by a typo.
+ */
+export function getDemoLogin(source: Record<string, string | undefined> = process.env): { password: string } | null {
+  const parsed = flag.safeParse(source["DEMO_MODE"]);
+  const password = source["DEMO_PASSWORD"];
+  if (!parsed.success || parsed.data !== true) return null;
+  if (!password || password.length < MIN_DEMO_PASSWORD_LENGTH) return null;
+  return { password };
 }
 
 /** Whether X-Forwarded-For may be believed (see TRUST_PROXY above). Only an explicit "true" turns it on. */
