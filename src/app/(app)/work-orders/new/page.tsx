@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EntityForm, type FieldDef } from "@/components/forms/entity-form";
@@ -58,7 +59,11 @@ export default async function NewWorkOrderPage({
           </Button>
         </form>
         {locations.items.length === 0 ? (
-          <p className="text-muted-foreground py-6 text-center">{ru.common.empty}</p>
+          <EmptyState
+            title={ru.common.empty}
+            hint={q ? ru.common.emptyHint : ru.workOrders.noLocationsHint}
+            action={q ? undefined : { href: "/customers", label: ru.customers.title }}
+          />
         ) : (
           <ul className="divide-y rounded-lg border">
             {locations.items.map((location) => (

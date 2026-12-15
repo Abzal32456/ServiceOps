@@ -9,7 +9,7 @@ export default defineConfig({
     environment: "node",
     // `pnpm test`: everything except the *.integration.test.ts files, which start other processes (a real `next dev`,
     // the TypeScript ops scripts) and are the slow part; `pnpm test:integration` runs those (vitest.integration.config.ts).
-    include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/*.integration.test.ts"],
     globalSetup: ["./tests/global-setup.ts"],
     setupFiles: ["./tests/setup.ts"],

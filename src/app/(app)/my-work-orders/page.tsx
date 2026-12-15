@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PagerLinks } from "@/components/list/list-controls";
@@ -23,7 +24,7 @@ export default async function MyWorkOrdersPage({
     <section className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">{ru.workOrders.myTitle}</h1>
       {page.items.length === 0 ? (
-        <p className="text-muted-foreground py-6 text-center">{ru.workOrders.myEmpty}</p>
+        <EmptyState title={ru.workOrders.myEmpty} hint={ru.workOrders.myEmptyHint} />
       ) : (
         <ul className="flex flex-col gap-3">
           {page.items.map((order) => {

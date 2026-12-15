@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { ActionButton } from "@/components/forms/action-button";
 import { DetailList } from "@/components/detail-list";
@@ -96,13 +97,27 @@ export default async function CustomerPage({
         </div>
         <ListControls basePath={basePath} params={listParams} />
         {locations.items.length === 0 ? (
-          <p className="text-muted-foreground py-6 text-center">
-            {listParams.q
-              ? ru.common.empty
-              : listParams.status === "archived"
-                ? ru.locations.emptyArchived
-                : ru.locations.emptyActive}
-          </p>
+          <EmptyState
+            title={
+              listParams.q
+                ? ru.common.empty
+                : listParams.status === "archived"
+                  ? ru.locations.emptyArchived
+                  : ru.locations.emptyActive
+            }
+            hint={
+              listParams.q
+                ? ru.common.emptyHint
+                : listParams.status === "archived"
+                  ? undefined
+                  : ru.locations.emptyActiveHint
+            }
+            action={
+              !listParams.q && listParams.status !== "archived" && can(auth, "location:write") && !customer.archivedAt
+                ? { href: `/locations/new?customerId=${customer.id}`, label: ru.locations.add }
+                : undefined
+            }
+          />
         ) : (
           <ul className="divide-y rounded-lg border">
             {locations.items.map((location) => (

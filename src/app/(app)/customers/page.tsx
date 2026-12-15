@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { ListControls, Pager } from "@/components/list/list-controls";
 import { readListParams } from "@/components/list/search-params";
@@ -28,13 +29,23 @@ export default async function CustomersPage({
       </div>
       <ListControls basePath="/customers" params={params} />
       {page.items.length === 0 ? (
-        <p className="text-muted-foreground py-6 text-center">
-          {params.q
-            ? ru.common.empty
-            : params.status === "archived"
-              ? ru.customers.emptyArchived
-              : ru.customers.emptyActive}
-        </p>
+        <EmptyState
+          title={
+            params.q
+              ? ru.common.empty
+              : params.status === "archived"
+                ? ru.customers.emptyArchived
+                : ru.customers.emptyActive
+          }
+          hint={
+            params.q ? ru.common.emptyHint : params.status === "archived" ? undefined : ru.customers.emptyActiveHint
+          }
+          action={
+            !params.q && params.status !== "archived" && can(auth, "customer:write")
+              ? { href: "/customers/new", label: ru.customers.add }
+              : undefined
+          }
+        />
       ) : (
         <ul className="divide-y rounded-lg border">
           {page.items.map((customer) => (

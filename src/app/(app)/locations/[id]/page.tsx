@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { ActionButton } from "@/components/forms/action-button";
 import { DetailList } from "@/components/detail-list";
@@ -107,13 +108,27 @@ export default async function LocationPage({
         </div>
         <ListControls basePath={basePath} params={listParams} />
         {assets.items.length === 0 ? (
-          <p className="text-muted-foreground py-6 text-center">
-            {listParams.q
-              ? ru.common.empty
-              : listParams.status === "archived"
-                ? ru.assets.emptyArchived
-                : ru.assets.emptyActive}
-          </p>
+          <EmptyState
+            title={
+              listParams.q
+                ? ru.common.empty
+                : listParams.status === "archived"
+                  ? ru.assets.emptyArchived
+                  : ru.assets.emptyActive
+            }
+            hint={
+              listParams.q
+                ? ru.common.emptyHint
+                : listParams.status === "archived"
+                  ? undefined
+                  : ru.assets.emptyActiveHint
+            }
+            action={
+              !listParams.q && listParams.status !== "archived" && can(auth, "asset:write") && !location.archivedAt
+                ? { href: `/assets/new?locationId=${location.id}`, label: ru.assets.add }
+                : undefined
+            }
+          />
         ) : (
           <ul className="divide-y rounded-lg border">
             {assets.items.map((asset) => (

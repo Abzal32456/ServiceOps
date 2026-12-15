@@ -123,6 +123,14 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* A visible keyboard focus on every link and control (the list rows are links, and have no ring of their own). */
+  a:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible:not(main) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
   html {
     @apply font-sans;
   }

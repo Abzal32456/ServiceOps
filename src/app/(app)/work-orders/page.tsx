@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { PagerLinks } from "@/components/list/list-controls";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -49,6 +50,8 @@ export default async function WorkOrdersPage({
     ])
   ).filter((chip): chip is { key: "customerId" | "locationId" | "assetId"; label: string } => Boolean(chip));
 
+  const filtered = Boolean(params.q || params.status || params.priority || chips.length > 0);
+
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -75,7 +78,7 @@ export default async function WorkOrdersPage({
             {ru.common.search}
           </Button>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
           <NativeSelect name="status" defaultValue={params.status ?? ""} aria-label={ru.workOrders.status}>
             <option value="">{ru.workOrders.anyStatus}</option>
             {WORK_ORDER_STATUSES.map((status) => (
@@ -112,9 +115,15 @@ export default async function WorkOrdersPage({
       ) : null}
 
       {page.items.length === 0 ? (
-        <p className="text-muted-foreground py-6 text-center">
-          {params.q || params.status || params.priority || chips.length > 0 ? ru.common.empty : ru.workOrders.emptyList}
-        </p>
+        <EmptyState
+          title={filtered ? ru.common.empty : ru.workOrders.emptyList}
+          hint={filtered ? ru.common.emptyHint : ru.workOrders.emptyListHint}
+          action={
+            !filtered && can(auth, "work_order:write")
+              ? { href: "/work-orders/new", label: ru.workOrders.add }
+              : undefined
+          }
+        />
       ) : (
         <ul className="divide-y rounded-lg border">
           {page.items.map((order) => (

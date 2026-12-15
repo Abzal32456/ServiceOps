@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/empty-state";
 import Link from "next/link";
 import { ActionButton } from "@/components/forms/action-button";
 import { DetailList } from "@/components/detail-list";
@@ -115,7 +116,7 @@ export default async function AssetPage({ params }: { params: Promise<{ id: stri
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold">{ru.assets.historyTitle}</h2>
           {history.items.length === 0 ? (
-            <p className="text-muted-foreground rounded-lg border py-6 text-center">{ru.assets.historyEmpty}</p>
+            <EmptyState title={ru.assets.historyEmpty} hint={ru.assets.historyEmptyHint} />
           ) : (
             <ul className="divide-y rounded-lg border">
               {history.items.map((order) => (
