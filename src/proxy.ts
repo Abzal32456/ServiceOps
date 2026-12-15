@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ru } from "@/i18n/ru";
+import { buildCsp, newNonce } from "@/platform/csp";
 import { photoNotFoundResponse } from "@/platform/photo-response";
 
 /**
@@ -19,7 +20,15 @@ export function proxy(request: NextRequest) {
   }
   const headers = new Headers(request.headers);
   headers.set("x-app-path", request.nextUrl.pathname + request.nextUrl.search);
-  return NextResponse.next({ request: { headers } });
+  // The policy has a nonce per request. Next.js reads it from the request's own CSP header and puts it on the scripts it
+  // emits; the same policy goes on the response.
+  // (A photo of a public report is not a page: its own response carries a stricter `sandbox` policy.)
+  if (/^\/r\/[^/]*\/photos\//.test(request.nextUrl.pathname)) return NextResponse.next({ request: { headers } });
+  const csp = buildCsp(newNonce(), process.env.NODE_ENV !== "production");
+  headers.set("content-security-policy", csp);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("content-security-policy", csp);
+  return response;
 }
 
 function isDecodable(path: string): boolean {

@@ -31,12 +31,34 @@ const appUrl = z
     return url.origin;
   });
 
+/** "true" or "false" (any case, surrounding spaces ignored); empty or unset means "not set". Anything else is a mistake. */
+const flag = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined || value === "") return undefined;
+    if (value === "true") return true;
+    if (value === "false") return false;
+    ctx.addIssue({ code: "custom", message: 'must be "true" or "false"' });
+    return z.NEVER;
+  });
+
 export const envSchema = z.object({
   APP_URL: appUrl,
   NODE_ENV: z.string().optional(),
+  /** Whether /signup and POST /api/auth/signup exist. Default: off in production, on everywhere else. */
+  SIGNUP_ENABLED: flag,
+  /**
+   * Whether the headers a reverse proxy adds (X-Forwarded-For) may be believed for the client address (login rate
+   * limit). Default off: a client can write those headers itself, so they are ignored unless the deployment
+   * guarantees that every request passes through a proxy that overwrites them (Fly.io, Railway, nginx...).
+   */
+  TRUST_PROXY: flag,
 });
 
-export type Env = { APP_URL: string };
+export type Env = { APP_URL: string; SIGNUP_ENABLED: boolean; TRUST_PROXY: boolean };
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -57,7 +79,27 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
   if (problems.length > 0 || !result.success) {
     throw new Error(`Invalid environment configuration:\n- ${problems.join("\n- ")}`);
   }
-  return { APP_URL: result.data.APP_URL };
+  return {
+    APP_URL: result.data.APP_URL,
+    SIGNUP_ENABLED: result.data.SIGNUP_ENABLED ?? result.data.NODE_ENV !== "production",
+    TRUST_PROXY: result.data.TRUST_PROXY ?? false,
+  };
+}
+
+/**
+ * Whether self-service sign-up exists. Read from the environment on every call (it is a one-line switch that tests
+ * flip), and strict: a value that is not "true" or "false" counts as off, so a typo can never open registration.
+ */
+export function isSignupEnabled(source: Record<string, string | undefined> = process.env): boolean {
+  const parsed = flag.safeParse(source["SIGNUP_ENABLED"]);
+  if (!parsed.success) return false;
+  return parsed.data ?? source["NODE_ENV"] !== "production";
+}
+
+/** Whether X-Forwarded-For may be believed (see TRUST_PROXY above). Only an explicit "true" turns it on. */
+export function isProxyTrusted(source: Record<string, string | undefined> = process.env): boolean {
+  const parsed = flag.safeParse(source["TRUST_PROXY"]);
+  return parsed.success && parsed.data === true;
 }
 
 let cached: Env | undefined;

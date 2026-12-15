@@ -1,9 +1,15 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { EntityForm } from "@/components/forms/entity-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ru } from "@/i18n/ru";
+import { isSignupEnabled } from "@/platform/env";
+
+// Read at request time: the switch is an environment variable, not something to bake into the build.
+export const dynamic = "force-dynamic";
 
 export default function SignupPage() {
+  if (!isSignupEnabled()) notFound();
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>

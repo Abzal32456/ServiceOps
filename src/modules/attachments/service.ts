@@ -9,6 +9,7 @@ import { parseId } from "@/platform/zod";
 import { record, type AuditSnapshot } from "@/modules/audit";
 import {
   MAX_PHOTO_BYTES,
+  MAX_ATTACHMENTS_PER_ORGANIZATION,
   MAX_PHOTOS_PER_WORK_ORDER,
   detectPhotoType,
   photoMetaInput,
@@ -111,7 +112,8 @@ export type PhotoUploadInput = {
 /**
  * The assigned technician adds a photo to a work order that is in progress.
  * - The type comes from the file's first bytes (JPEG, PNG, WebP): 415 `unsupported_file_type` otherwise, whatever the
- *   name or the Content-Type says. At most 10 MB (413 `file_too_large`) and at most 20 photos per work order (409).
+ *   name or the Content-Type says. At most 10 MB (413 `file_too_large`) and at most 20 photos per work order (409 `photo_limit_reached`)
+ *   and at most 500 per organization (409 `organization_quota_reached`).
  * - The caption is cleaned. The client's file name is not used at all; the storage key is `{organizationId}/{yyyy}/{uuid}`.
  * - Order: the file is stored first, then the row and the audit record are written in one transaction. If that
  *   fails for any reason, the file is removed again, so a failed upload leaves neither a row nor a file.
@@ -137,6 +139,11 @@ export async function uploadPhoto(
   if (!contentType) throw new AppError(415, "unsupported_file_type");
   const existing = await db.attachment.count({ where: { workOrderId, organizationId: ctx.organizationId } });
   if (existing >= MAX_PHOTOS_PER_WORK_ORDER) throw new ConflictError("photo_limit_reached");
+  if (
+    (await db.attachment.count({ where: { organizationId: ctx.organizationId } })) >= MAX_ATTACHMENTS_PER_ORGANIZATION
+  ) {
+    throw new ConflictError("organization_quota_reached");
+  }
 
   const storageKey = newStorageKey(ctx.organizationId);
   const storage = getStorage();
@@ -147,6 +154,11 @@ export async function uploadPhoto(
       assertChangeable(await lockWorkOrder(tx, ctx, workOrderId), ctx);
       const count = await tx.attachment.count({ where: { workOrderId, organizationId: ctx.organizationId } });
       if (count >= MAX_PHOTOS_PER_WORK_ORDER) throw new ConflictError("photo_limit_reached");
+      // The organization-wide quota spans many work orders, so the work order lock does not protect it: a lock per
+      // organization (released at the end of the transaction) serializes the uploads of one organization for this check.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ctx.organizationId}, 0))`;
+      const total = await tx.attachment.count({ where: { organizationId: ctx.organizationId } });
+      if (total >= MAX_ATTACHMENTS_PER_ORGANIZATION) throw new ConflictError("organization_quota_reached");
       const created = await tx.attachment.create({
         data: {
           organizationId: ctx.organizationId,

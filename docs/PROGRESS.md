@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-14
+Updated: 2026-12-15
 
 ## Slice plan (revised after approval)
 
@@ -32,11 +32,10 @@ Notes:
 
 ## Release blockers (must be resolved before any public deployment)
 
-- **BLOCKER: open self-service sign-up.** `/signup` and `POST /api/auth/signup` let anyone on the internet create an
-  organization and an admin. Before the live demo is exposed (hosting decision point, slice 12 at the latest) sign-up must
-  be gated: disabled by an environment flag, or protected by an invite code, or limited to a first-run bootstrap.
-  The demo organizations then come from `pnpm db:seed`.
-- Review before the same deployment: no login rate limiting or lockout (see Known gaps in slice 1).
+- ~~**BLOCKER: open self-service sign-up.**~~ Resolved in "Production readiness" (2026-12-15): `SIGNUP_ENABLED` is false in
+  production (404), the first administrator comes from `pnpm bootstrap:admin`, demo data from `pnpm db:seed:demo`.
+- ~~No login rate limiting or lockout.~~ Resolved there: 5 attempts per 15 minutes per e-mail + address, 429 with `Retry-After`.
+- Still open before real customers: nothing known; the first real deploy has not happened (docs/deploy.md is untested against Fly.io).
 
 ## Questions for customer interviews (ranked)
 
@@ -84,6 +83,15 @@ The other hypotheses are listed in the "Assumptions and gaps" of each slice and 
   decode / re-encode would close this; same decision as above.
 - **Local disk storage does not fit a stateless host.** `LocalDiskStorage` keeps files under `data/uploads` (or `STORAGE_DIR`). The hosting decision
   point after slice 8 must either give the app a persistent volume or add an S3-compatible `Storage` (the interface is three methods).
+
+- **Login throttle limits (accepted, ADR 0005).** The e-mail alone is the key when the proxy is not trusted, so anyone can lock a known user
+  out for 15 minutes; a fixed window allows up to twice the limit around its boundary; many addresses are not limited. Needs proxy-level
+  IP limits if abuse shows up. Also, `TRUST_PROXY=true` assumes exactly one proxy hop.
+- **The first deploy was not performed.** `fly.toml` and `docs/deploy.md` were written from the Fly docs and tested only through the
+  local production image (docker-compose.prod.yml). The CI workflow has not run on GitHub either (the repository has one commit on the remote).
+- **Large image (about 1.4 GB).** `node_modules` with Prisma and Next's SWC binaries dominates; `output: "standalone"` would shrink it. Not needed for one machine.
+- **Backups are manual.** The scripts exist and a restore was verified locally; nothing runs them on a schedule, and nothing copies them off the host.
+- **Style CSP.** `style-src` keeps `'unsafe-inline'`. Hashing or nonces for styles is the next hardening step.
 
 ## Slice 1: skeleton + authentication
 
@@ -844,3 +852,46 @@ UPDATE checklist_template SET min_photos = 1 WHERE name LIKE 'Диагности
 5. Things to look at: does "Добавить фото" open the camera (Android Chrome) or the camera / library chooser (iOS Safari); is the photo upright; the time from shutter to "preview shown"
    (the shrinking happens on the phone); switch on airplane mode before adding one: it must say "Не загрузилось ... нет связи, пробуем снова…" and upload by itself after you switch it off.
 6. Look at what was stored: the file under `data/uploads/...` is a few hundred KB; copy it, add `.jpg`, open its properties: no camera model, no location.
+
+## Production readiness (2026-12-15, parts 0-2 of the deploy preparation)
+
+Not a numbered slice: a block of work to make the app deployable. Decisions and trade-offs: ADR 0004 (platform), ADR 0005 (defaults).
+
+### Delivered
+
+- **Part 0.** Column `attachment.original_name` dropped by migration, with the name-cleaning code; LAN addresses removed from docs and
+  from the (unpushed) history.
+- **Part 1.** ADR 0004: Fly.io (one machine + volume + Managed Postgres); Node 26 is an Active LTS line, so the image uses it.
+- **Sign-up gate.** `SIGNUP_ENABLED` (default false in production), 404 on `/signup` and the API. `pnpm bootstrap:admin`
+  (password from a variable or generated, printed once; refuses when a user exists). `pnpm db:seed` still refuses in production;
+  `pnpm db:seed:demo` needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`.
+- **Login throttle.** Table `login_attempt`, 5 attempts / 15 min per hashed e-mail + address, 429 + `Retry-After`, reset on success,
+  identical answers for known and unknown e-mails, address from `X-Forwarded-For` only with `TRUST_PROXY=true`. 9 service tests,
+  3 HTTP tests and 3 address-parsing tests on real Postgres.
+- **Quota.** 500 photos per organization, 409 `organization_quota_reached`, serialized per organization by an advisory lock (3 tests, one with a race).
+- **Headers.** CSP with a per-request nonce (no unsafe-inline/eval for scripts in production), `nosniff`, `Referrer-Policy`,
+  `X-Frame-Options`, `Permissions-Policy`; HSTS left to the platform. Tested against a real `next dev` server (every `<script>` carries the
+  nonce, a new nonce per request), and the `Secure` cookie flag in production is tested.
+- **Image.** Multi-stage, Node 26.15 on Alpine, non-root, healthcheck, migrations as a separate command, no devDependencies. `prisma` and `tsx`
+  are production dependencies (justified in ADR 0005); `shadcn` and `tw-animate-css` moved to devDependencies.
+- **Local production run.** `docker compose -f docker-compose.prod.yml up --build`: migrations service, app, Postgres, uploads volume. Verified:
+  health 200 and "healthy", process runs as `app` (uid 10001), bootstrap and demo seed run inside the container, `scripts/smoke.mjs`
+  passes all 20 steps (login, work order, assign, start, photo, a fake `.jpg` refused, complete, public report and its photo, closed sign-up, cookie flags, CSP).
+- **Backups.** `scripts/backup.sh`, `restore.sh`, `verify-restore.sh`; a real restore into a clean database was performed and compared (docs/operations.md).
+- **CI.** `.github/workflows/ci.yml`: typecheck, lint, build, test on a Postgres service container. No deploy.
+- **Deploy files.** `fly.toml`, `docs/deploy.md` (commands in order). Not executed: no Fly.io account or CLI on this machine.
+
+### Numbers
+
+- Tests: 561 in 39 files (was 514 in 31), all passing, run **without a `.env` file** (variables only, as in CI): 3 min 11 s locally. Typecheck, lint
+  and `next build` are clean.
+- CI run time: **not measured**, the workflow has not run on GitHub (nothing is pushed). Expect about 5-8 minutes: install, build and
+  the 3-minute test run. Replace this line with the first real duration.
+
+### Assumptions to verify
+
+- Fly.io commands and prices come from the docs of 2026-12-15, not from a run. `fly mpg` flags in particular may differ.
+- Whether the Developer Postgres plan (daily backups, pauses when idle) is enough for a demo, and whether the machine with 512 MB survives `next start`
+  with photo uploads: measure on the first deploy.
+- Limits (5 attempts, 15 minutes, 500 photos, 3 GB volume) are guesses: **verify via interviews** what real companies need.
+

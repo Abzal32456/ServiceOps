@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEnv } from "./env";
+import { isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
 
 const parse = (APP_URL: string | undefined, NODE_ENV?: string) => parseEnv({ APP_URL, NODE_ENV });
 
@@ -35,5 +35,43 @@ describe("parseEnv: APP_URL", () => {
     expect(parse("https://app.example.com", "production").APP_URL).toBe("https://app.example.com");
     expect(parse("http://localhost:3000", "production").APP_URL).toBe("http://localhost:3000");
     expect(parse("http://app.example.com", "development").APP_URL).toBe("http://app.example.com");
+  });
+});
+
+describe("SIGNUP_ENABLED and TRUST_PROXY", () => {
+  const base = { APP_URL: "https://app.example.com" };
+
+  it("sign-up defaults to off in production and on elsewhere", () => {
+    expect(parseEnv({ ...base, NODE_ENV: "production" }).SIGNUP_ENABLED).toBe(false);
+    expect(parseEnv({ ...base, NODE_ENV: "development" }).SIGNUP_ENABLED).toBe(true);
+    expect(parseEnv({ ...base, NODE_ENV: "test" }).SIGNUP_ENABLED).toBe(true);
+    expect(parseEnv(base).SIGNUP_ENABLED).toBe(true);
+  });
+
+  it("an explicit value wins, in any case, and a blank one counts as unset", () => {
+    expect(parseEnv({ ...base, NODE_ENV: "production", SIGNUP_ENABLED: "true" }).SIGNUP_ENABLED).toBe(true);
+    expect(parseEnv({ ...base, NODE_ENV: "development", SIGNUP_ENABLED: " FALSE " }).SIGNUP_ENABLED).toBe(false);
+    expect(parseEnv({ ...base, NODE_ENV: "production", SIGNUP_ENABLED: "" }).SIGNUP_ENABLED).toBe(false);
+  });
+
+  it("refuses to start with a value that is neither true nor false", () => {
+    expect(() => parseEnv({ ...base, SIGNUP_ENABLED: "yes" })).toThrow(/SIGNUP_ENABLED: must be "true" or "false"/);
+    expect(() => parseEnv({ ...base, TRUST_PROXY: "1" })).toThrow(/TRUST_PROXY/);
+  });
+
+  it("isSignupEnabled fails closed: a typo never opens registration", () => {
+    expect(isSignupEnabled({ NODE_ENV: "production" })).toBe(false);
+    expect(isSignupEnabled({ NODE_ENV: "production", SIGNUP_ENABLED: "true" })).toBe(true);
+    expect(isSignupEnabled({ NODE_ENV: "development" })).toBe(true);
+    expect(isSignupEnabled({ NODE_ENV: "development", SIGNUP_ENABLED: "false" })).toBe(false);
+    expect(isSignupEnabled({ NODE_ENV: "development", SIGNUP_ENABLED: "yes" })).toBe(false);
+  });
+
+  it("the proxy is trusted only by an explicit true", () => {
+    expect(isProxyTrusted({})).toBe(false);
+    expect(isProxyTrusted({ TRUST_PROXY: "false" })).toBe(false);
+    expect(isProxyTrusted({ TRUST_PROXY: "yes" })).toBe(false);
+    expect(isProxyTrusted({ TRUST_PROXY: "TRUE" })).toBe(true);
+    expect(parseEnv(base).TRUST_PROXY).toBe(false);
   });
 });

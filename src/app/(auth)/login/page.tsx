@@ -2,6 +2,7 @@ import Link from "next/link";
 import { EntityForm } from "@/components/forms/entity-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ru } from "@/i18n/ru";
+import { isSignupEnabled } from "@/platform/env";
 import { safeNextPath } from "@/platform/redirect";
 
 export default async function LoginPage({
@@ -27,12 +28,14 @@ export default async function LoginPage({
             { name: "password", label: ru.auth.password, type: "password", autoComplete: "current-password" },
           ]}
         />
-        <p className="text-muted-foreground text-sm">
-          {ru.auth.noAccount}{" "}
-          <Link href="/signup" className="text-foreground underline underline-offset-4">
-            {ru.auth.signupTitle}
-          </Link>
-        </p>
+        {isSignupEnabled() ? (
+          <p className="text-muted-foreground text-sm">
+            {ru.auth.noAccount}{" "}
+            <Link href="/signup" className="text-foreground underline underline-offset-4">
+              {ru.auth.signupTitle}
+            </Link>
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );

@@ -247,6 +247,7 @@ export const ru = {
   },
   errors: {
     invalid_credentials: "Неверный email или пароль",
+    too_many_attempts: "Слишком много попыток входа. Подождите немного и попробуйте снова",
     email_taken: "Этот email уже зарегистрирован",
     invalid_email: "Некорректный email",
     password_too_short: "Пароль должен быть не короче 8 символов",
@@ -285,6 +286,7 @@ export const ru = {
     unsupported_file_type: "Допустимы только фото JPEG, PNG и WebP",
     file_empty: "Файл пустой",
     photo_limit_reached: "На заявке уже 20 фото",
+    organization_quota_reached: "Достигнут лимит фото организации (500). Обратитесь к администратору",
     photos_missing: "Загрузите обязательные фото",
     invalid_form: "Некорректный запрос",
     template_not_found: "Шаблон чек-листа не найден",

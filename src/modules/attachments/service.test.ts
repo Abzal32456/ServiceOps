@@ -14,7 +14,7 @@ import { getPublicReport, getPublicReportPhoto, listReports, revokeReport } from
 import { assignWorkOrder, completeWorkOrder, createWorkOrder, startWorkOrder } from "@/modules/work-orders";
 import { saveChecklistAnswers } from "@/modules/checklists";
 import { collide, contextFor, dropFailureTriggers, installFailureTrigger, seedDemoWorld } from "../../../tests/helpers";
-import { MAX_PHOTO_BYTES, MAX_PHOTOS_PER_WORK_ORDER } from "./schema";
+import { MAX_ATTACHMENTS_PER_ORGANIZATION, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_WORK_ORDER } from "./schema";
 import {
   countPhotos,
   deletePhoto,
@@ -264,6 +264,61 @@ describe("uploadPhoto", () => {
     setStorage(broken);
     await expect(upload(order.id)).rejects.toThrow("disk full");
     expect(await db.attachment.count()).toBe(0);
+  });
+});
+
+describe("organization quota", () => {
+  /** Fills the organization up to `count` photos on some other work order, straight in the database. */
+  const fill = async (orgCtx: AuthContext, orderId: string, count: number) => {
+    await db.attachment.createMany({
+      data: Array.from({ length: count }, (_, i) => ({
+        organizationId: orgCtx.organizationId,
+        workOrderId: orderId,
+        uploadedById: orgCtx.userId,
+        storageKey: `${orgCtx.organizationId}/2026/00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+        contentType: "image/jpeg",
+        sizeBytes: 20,
+      })),
+    });
+  };
+
+  it("refuses an upload with 409 once the organization holds 500 photos, and leaves no file", async () => {
+    const full = await toStarted();
+    await fill(tech1, full.id, MAX_ATTACHMENTS_PER_ORGANIZATION);
+    const fresh = await toStarted(tech2);
+    const error = await rejection(upload(fresh.id, tech2));
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ code: "organization_quota_reached" });
+    expect(await storedFiles()).toEqual([]);
+    expect(await db.attachment.count()).toBe(MAX_ATTACHMENTS_PER_ORGANIZATION);
+  });
+
+  it("is per organization: another organization is not affected, and deleting a photo frees a place", async () => {
+    const full = await toStarted();
+    await fill(tech1, full.id, MAX_ATTACHMENTS_PER_ORGANIZATION - 1);
+    const orderB = await createWorkOrder(adminB, { locationId: locationB, title: "Заявка B" });
+    await assignWorkOrder(dispatcherB, orderB.id, { assigneeId: techB.userId });
+    await startWorkOrder(techB, orderB.id);
+    await expect(upload(orderB.id, techB)).resolves.toBeDefined();
+
+    const last = await toStarted(tech2);
+    const photo = await upload(last.id, tech2); // the 500th of organization A
+    expect(await rejection(upload(last.id, tech2))).toMatchObject({ code: "organization_quota_reached" });
+    await deletePhoto(tech2, last.id, photo.id);
+    await expect(upload(last.id, tech2)).resolves.toBeDefined();
+  });
+
+  it("two uploads of different work orders racing for the last place: exactly one wins", async () => {
+    const full = await toStarted();
+    await fill(tech1, full.id, MAX_ATTACHMENTS_PER_ORGANIZATION - 1);
+    const a = await toStarted(tech1);
+    const b = await toStarted(tech2);
+    const results = await Promise.allSettled([upload(a.id, tech1), upload(b.id, tech2)]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(await db.attachment.count({ where: { organizationId: tech1.organizationId } })).toBe(
+      MAX_ATTACHMENTS_PER_ORGANIZATION,
+    );
+    expect(await storedFiles()).toHaveLength(1);
   });
 });
 

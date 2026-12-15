@@ -1,0 +1,43 @@
+# Fly.io configuration. Replace `app` with the name you create (docs/deploy.md, step 2); it is a global namespace.
+# Verified against the Fly docs on 2026-12-15 but NEVER DEPLOYED from this file: the first `fly deploy` is the real test.
+app = "serviceops-demo"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  STORAGE_DIR = "/data/uploads"
+  # Fly's proxy appends the client address to X-Forwarded-For: exactly the one-hop setup TRUST_PROXY=true assumes.
+  TRUST_PROXY = "true"
+  # Self-service sign-up stays closed; the first administrator is created with `bootstrap:admin` (docs/deploy.md).
+  SIGNUP_ENABLED = "false"
+  # APP_URL (https://<app>.fly.dev) and DATABASE_URL are secrets, set in docs/deploy.md.
+
+[deploy]
+  # Migrations run in a temporary machine from the NEW image before it takes traffic; if they fail, nothing is switched.
+  release_command = "node node_modules/prisma/build/index.js migrate deploy"
+
+# One machine and one volume: a volume attaches to one machine, so the app does not scale out (ADR 0004).
+[[mounts]]
+  source = "uploads"
+  destination = "/data/uploads"
+
+[http_service]
+  internal_port = 3000
+  force_https = true # Fly then also sends HSTS; the app deliberately does not (docs/operations.md)
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb" # raise to 1gb if the app is killed for memory (`fly logs`)

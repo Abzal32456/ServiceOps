@@ -3,6 +3,8 @@ import { z } from "zod";
 /** Limits. The client shrinks photos to about 1600 px (a few hundred KB); these only bound what a client may send. */
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const MAX_PHOTOS_PER_WORK_ORDER = 20;
+/** Photos one organization may keep in total: a guard for the storage volume of a shared demo (verify via interviews). */
+export const MAX_ATTACHMENTS_PER_ORGANIZATION = 500;
 export const MAX_CAPTION_LENGTH = 200;
 
 export const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;

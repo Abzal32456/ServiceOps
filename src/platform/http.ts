@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { AppError, ValidationError } from "./errors";
+import { AppError, TooManyRequestsError, ValidationError } from "./errors";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -24,7 +24,9 @@ export function isSameOrigin(headers: Pick<Headers, "get">, method: string): boo
 
 export function errorResponse(error: unknown): NextResponse {
   if (error instanceof AppError) {
-    return NextResponse.json({ error: { code: error.code, fields: error.fields } }, { status: error.status });
+    const headers: Record<string, string> = {};
+    if (error instanceof TooManyRequestsError) headers["Retry-After"] = String(error.retryAfterSeconds);
+    return NextResponse.json({ error: { code: error.code, fields: error.fields } }, { status: error.status, headers });
   }
   console.error("Unhandled error in route handler", error);
   return NextResponse.json({ error: { code: "internal_error" } }, { status: 500 });

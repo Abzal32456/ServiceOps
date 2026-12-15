@@ -119,3 +119,41 @@ describe("public report page, hostile paths", () => {
     }
   }, 60_000);
 });
+
+describe("security headers of the pages", () => {
+  it("sends the headers on every page and a nonce-based CSP whose nonce is on every script of the page", async () => {
+    const response = await fetch(`${base}/login`);
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("x-frame-options")).toBe("DENY");
+    expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    expect(response.headers.get("permissions-policy")).toContain("geolocation=()");
+    expect(response.headers.get("strict-transport-security")).toBeNull(); // the platform's job
+    const csp = response.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    const nonce = /'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    // Every <script> of the page (inline or external) carries this request's nonce, so the policy lets them all run.
+    const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const tag of scripts) expect(tag, tag).toContain(`nonce="${nonce}"`);
+  }, 60_000);
+
+  it("uses a new nonce for every request", async () => {
+    const nonces = new Set<string>();
+    for (let i = 0; i < 3; i++) {
+      const csp = (await fetch(`${base}/login`)).headers.get("content-security-policy") ?? "";
+      nonces.add(/'nonce-([^']+)'/.exec(csp)?.[1] ?? "");
+    }
+    expect(nonces.size).toBe(3);
+  }, 60_000);
+
+  it("the public report keeps its stricter headers next to the common ones", async () => {
+    const response = await fetch(`${base}/r/${"A".repeat(43)}`);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  }, 60_000);
+});

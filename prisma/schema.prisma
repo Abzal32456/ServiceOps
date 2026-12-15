@@ -328,3 +328,15 @@ model Attachment {
   @@index([organizationId, workOrderId, createdAt])
   @@map("attachment")
 }
+
+// Failed-login throttling (auth infrastructure, not business data: it exists before anyone is signed in, so it has no
+// organization_id). `key` is sha256(normalized email + client address), never the raw values. A fixed window starts at the
+// first attempt; see modules/auth/rate-limit.ts.
+model LoginAttempt {
+  key             String   @id
+  attempts        Int
+  windowStartedAt DateTime @map("window_started_at") @db.Timestamptz(3)
+
+  @@index([windowStartedAt])
+  @@map("login_attempt")
+}

@@ -19,6 +19,17 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Every response. The Content-Security-Policy is per request (it has a nonce) and is set in src/proxy.ts.
+        // Strict-Transport-Security is deliberately absent: the platform that terminates TLS owns it (docs/operations.md).
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-Frame-Options", value: "DENY" }, // the old spelling of CSP frame-ancestors 'none'
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
+        ],
+      },
+      {
         // The public report: the link is a bearer secret, so it must not be indexed, cached, or leaked
         // through the Referer header to anything the page links to.
         source: "/r/:path*",

@@ -1,0 +1,49 @@
+# The production image, run locally: the app + PostgreSQL + a volume for the uploads, as it will run on the platform.
+# Not for development (use docker-compose.yml for the database only and `pnpm dev`).
+#   $env:POSTGRES_PASSWORD = "<something>"   # PowerShell; never committed
+#   docker compose -f docker-compose.prod.yml up --build
+# Then: http://localhost:3000  (create the first admin with the bootstrap command in docs/operations.md)
+name: serviceops-prod
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: serviceops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your shell}
+      POSTGRES_DB: serviceops
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serviceops -d serviceops"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-off: applies the migrations and exits. The app starts only after it succeeded.
+  migrate:
+    build: .
+    command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://serviceops:${POSTGRES_PASSWORD}@db:5432/serviceops
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    build: .
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      DATABASE_URL: postgresql://serviceops:${POSTGRES_PASSWORD}@db:5432/serviceops
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      SIGNUP_ENABLED: ${SIGNUP_ENABLED:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  uploads:

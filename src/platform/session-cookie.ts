@@ -3,23 +3,14 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { deleteSession, resolveSession } from "@/modules/auth";
 import type { AuthContext } from "./auth-context";
+import { SESSION_COOKIE, sessionCookieOptions } from "./cookie-options";
 import { UnauthorizedError } from "./errors";
 import { safeNextPath } from "./redirect";
 
-export const SESSION_COOKIE = "serviceops_session";
-
-// The database row is the authority on validity (30-day sliding window). Server Components
-// cannot refresh cookies, so the cookie itself lives as long as browsers allow.
-const COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
+export { SESSION_COOKIE };
 
 export async function setSessionCookie(token: string): Promise<void> {
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: COOKIE_MAX_AGE_SECONDS,
-  });
+  (await cookies()).set(SESSION_COOKIE, token, sessionCookieOptions(process.env.NODE_ENV));
 }
 
 export async function clearSessionCookie(): Promise<void> {

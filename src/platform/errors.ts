@@ -44,3 +44,13 @@ export class ConflictError extends AppError {
     super(409, code, fields);
   }
 }
+
+/** 429: the caller must wait. `retryAfterSeconds` becomes the Retry-After header. */
+export class TooManyRequestsError extends AppError {
+  constructor(
+    public readonly retryAfterSeconds: number,
+    code = "too_many_attempts",
+  ) {
+    super(429, code);
+  }
+}
