@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
@@ -59,14 +62,34 @@ describe("db:seed and db:seed:demo", () => {
 
   it("db:seed:demo works in production with the flag and a password, and does not print the password", async () => {
     const password = "a-long-demo-password";
-    const result = await script("prisma/seed-demo.ts", { NODE_ENV: "production", SEED_PASSWORD: password }, [
+    // The demo world writes photos: into a throw-away directory, never into the developer's data/uploads.
+    const storage = await mkdtemp(path.join(os.tmpdir(), "serviceops-seed-"));
+    try {
+      const result = await script(
+        "prisma/seed-demo.ts",
+        { NODE_ENV: "production", SEED_PASSWORD: password, APP_URL: "https://demo.example.test", STORAGE_DIR: storage },
+        ["--i-understand-this-creates-demo-accounts"],
+      );
+      expect(result.code, result.out).toBe(0);
+      expect(result.out).not.toContain(password);
+      expect(result.out).toMatch(/20 work orders/);
+      expect(await db.organization.count()).toBe(2);
+      expect(await db.workOrder.count()).toBe(22);
+      await expect(login({ email: "admin@sever-klimat.test", password })).resolves.toBeDefined();
+    } finally {
+      await rm(storage, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("db:seed:demo refuses without APP_URL before creating anything (the demo world holds report links)", async () => {
+    // An empty value, not an absent one: the script loads a .env file if there is one, but never overrides a variable that is set.
+    const result = await script("prisma/seed-demo.ts", { SEED_PASSWORD: "a-long-demo-password", APP_URL: "" }, [
       "--i-understand-this-creates-demo-accounts",
     ]);
-    expect(result.code, result.out).toBe(0);
-    expect(result.out).not.toContain(password);
-    expect(await db.organization.count()).toBe(2);
-    await expect(login({ email: "admin@sever-klimat.test", password })).resolves.toBeDefined();
-  }, 120_000);
+    expect(result.code).toBe(1);
+    expect(result.out).toMatch(/APP_URL is required/);
+    expect(await db.organization.count()).toBe(0);
+  }, 90_000);
 });
 
 describe("bootstrap:admin", () => {

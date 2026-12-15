@@ -953,11 +953,14 @@ part of this: it is postponed until the customer interviews (the plan table says
   `fly machine exec` run as root, so the world's photo directories were root-owned and the app (user `app`) could not write into them. Fixed in `scripts/ops-script.sh` (a root caller
   is dropped to `app` with `su-exec`, like the server's entrypoint does); after the fix `demo:reset` and the full smoke test pass on the live URL. No automated test covers it (it needs the
   image and a root shell); the live smoke test is what caught it.
+- **CI found a second real gap.** The first CI run of the slice failed in `pnpm test:integration`: `seed-demo` died halfway ("APP_URL: is required", the demo world contains report links)
+  on a machine without a `.env` file; locally the script had loaded my `.env`, so it passed. Now `seed-demo` and `demo:reset` refuse at the start without `APP_URL`, the test passes it
+  explicitly, uses a temporary `STORAGE_DIR` (it had written photos into `data/uploads`) and a new test covers the refusal.
 - `fly ssh console` timed out ("tunnel unavailable") during this slice; `fly machine exec` works through the API (documented in docs/deploy.md).
 
 ### Numbers
 
-- Tests: 592 in 44 files (`pnpm test`: 570 in 2 min 27 s here; `pnpm test:integration`: 22 in 36 s). Typecheck, lint and `next build` clean.
+- Tests: 593 in 44 files (`pnpm test`: 570 in 2 min 27 s here; `pnpm test:integration`: 23 in about 40 s). Typecheck, lint and `next build` clean.
 - Checked at 375 px (login, technician list and checklist, work order list and card, 404) and at 800 px (dashboard, list, card, report, asset page) in the browser pane. **Not** checked at a real
   1280 px: the pane's screenshots are limited to 800 px, so wide-screen layout was read from the code (one `max-w-3xl` column), not seen.
 
