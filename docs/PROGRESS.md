@@ -947,6 +947,14 @@ part of this: it is postponed until the customer interviews (the plan table says
   diagram, key decisions with ADR links, "What I would do next", limitations. `docs/WALKTHROUGH.md` updated (Russian), with the answer to "what would you do differently
   and what is unfinished".
 
+### Found on the live demo
+
+- **Seeded photos broke uploads.** The first live `smoke` after building the world failed at "upload a photo" with a 500 (`EACCES` in the uploads volume): `fly ssh console` and
+  `fly machine exec` run as root, so the world's photo directories were root-owned and the app (user `app`) could not write into them. Fixed in `scripts/ops-script.sh` (a root caller
+  is dropped to `app` with `su-exec`, like the server's entrypoint does); after the fix `demo:reset` and the full smoke test pass on the live URL. No automated test covers it (it needs the
+  image and a root shell); the live smoke test is what caught it.
+- `fly ssh console` timed out ("tunnel unavailable") during this slice; `fly machine exec` works through the API (documented in docs/deploy.md).
+
 ### Numbers
 
 - Tests: 592 in 44 files (`pnpm test`: 570 in 2 min 27 s here; `pnpm test:integration`: 22 in 36 s). Typecheck, lint and `next build` clean.
