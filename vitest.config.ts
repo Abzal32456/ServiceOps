@@ -7,7 +7,10 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // `pnpm test`: everything except the *.integration.test.ts files, which start other processes (a real `next dev`,
+    // the TypeScript ops scripts) and are the slow part; `pnpm test:integration` runs those (vitest.integration.config.ts).
     include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+    exclude: ["**/node_modules/**", "**/*.integration.test.ts"],
     globalSetup: ["./tests/global-setup.ts"],
     setupFiles: ["./tests/setup.ts"],
     // Tests share one real Postgres database and truncate it, so files must not run in parallel.
