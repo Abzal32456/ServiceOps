@@ -27,15 +27,20 @@ if (!shared || shared.length < 12) {
 }
 
 const { db } = await import("@/platform/db");
-const { resetDemoData } = await import("@/seed/demo-reset");
+const { resetDemoWorld } = await import("@/seed/demo-reset");
 try {
-  const report = await resetDemoData(db, shared);
-  for (const row of report) {
+  const { reset, world } = await resetDemoWorld(db, shared);
+  for (const row of reset) {
     const total = Object.values(row.deleted).reduce((sum, n) => sum + n, 0);
     console.log(`Deleted "${row.organization}": ${total} rows, ${row.files} photo files.`);
   }
-  if (report.length === 0) console.log("No demo organizations existed.");
+  if (reset.length === 0) console.log("No demo organizations existed.");
   console.log("Demo organizations created again (password from SEED_PASSWORD, not printed).");
+  for (const row of world) {
+    console.log(
+      `Demo world of "${row.organization}": ${row.customers} customers, ${row.locations} locations, ${row.assets} assets, ${row.workOrders} work orders, ${row.photos} photos.`,
+    );
+  }
 } catch (error) {
   console.error("Demo reset failed:", error instanceof Error ? error.message : error);
   process.exitCode = 1;

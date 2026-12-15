@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getStorage, StorageKeyNotFoundError, type Storage } from "@/platform/storage";
 import { createPasswordSource, DEMO_ORGANIZATIONS, seedDemoData, type SeedOrganizationSpec } from "./demo-data";
+import { seedDemoWorlds, type DemoWorldReport } from "./demo-world";
+import { DEMO_WORLDS, type DemoWorldSpec } from "./demo-world-data";
 
 export type DemoResetReport = { organization: string; deleted: Record<string, number>; files: number }[];
 
@@ -94,4 +96,19 @@ export async function resetDemoData(
 
   await seedDemoData(db, createPasswordSource(password), specs, options.hash);
   return report;
+}
+
+/**
+ * What `pnpm demo:reset` does: the reset above, and then the whole demo world (customers, equipment, work orders in every
+ * status, checklists, photos, reports) is built again, so that the demo looks the same after every reset.
+ */
+export async function resetDemoWorld(
+  db: PrismaClient,
+  password: string,
+  options: Parameters<typeof resetDemoData>[2] & { worlds?: DemoWorldSpec[] } = {},
+): Promise<{ reset: DemoResetReport; world: DemoWorldReport[] }> {
+  const { worlds = DEMO_WORLDS, ...resetOptions } = options;
+  const reset = await resetDemoData(db, password, resetOptions);
+  const world = await seedDemoWorlds(db, worlds, { storage: resetOptions.storage });
+  return { reset, world };
 }
