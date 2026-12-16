@@ -125,6 +125,16 @@ export function getDemoLogin(source: Record<string, string | undefined> = proces
   return { password };
 }
 
+/**
+ * Whether this deployment is the public demo (DEMO_MODE=true). Only the switch, without the password: services use it to
+ * refuse changes to accounts and passwords, and a service must not depend on the rest of the environment (tests call
+ * them without APP_URL). Strict like the others: anything but an exact "true" is off.
+ */
+export function isDemoMode(source: Record<string, string | undefined> = process.env): boolean {
+  const parsed = flag.safeParse(source["DEMO_MODE"]);
+  return parsed.success && parsed.data === true;
+}
+
 /** Whether X-Forwarded-For may be believed (see TRUST_PROXY above). Only an explicit "true" turns it on. */
 export function isProxyTrusted(source: Record<string, string | undefined> = process.env): boolean {
   const parsed = flag.safeParse(source["TRUST_PROXY"]);

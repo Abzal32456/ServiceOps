@@ -20,6 +20,7 @@ export const PERMISSIONS = {
     "work_order:write",
     "work_order:assign",
     "report:manage",
+    "checklist_template:manage",
   ],
   dispatcher: [
     "org:read",
@@ -33,6 +34,7 @@ export const PERMISSIONS = {
     "work_order:write",
     "work_order:assign",
     "report:manage",
+    "checklist_template:manage",
   ],
   // A technician reads and works only the work orders assigned to them (start, complete); no access to reports.
   technician: [

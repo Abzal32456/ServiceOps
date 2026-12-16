@@ -7,7 +7,7 @@ export type SeedUserSpec = { role: Role; name: string; email: string };
 export type SeedOrganizationSpec = {
   name: string;
   users: SeedUserSpec[];
-  /** Checklist templates of the organization; there is no template builder yet, so the seed is the only source. */
+  /** Checklist templates the organization starts with (an admin or dispatcher can edit them afterwards). */
   templates?: ChecklistTemplateInput[];
 };
 
@@ -155,7 +155,7 @@ export async function seedDemoData(
       throw new Error(`Users of "${spec.name}" are spread across different organizations`);
     }
     const organizationId =
-      existing[0]?.organization.id ?? (await db.organization.create({ data: { name: spec.name } })).id;
+      existing[0]?.organization.id ?? (await db.organization.create({ data: { name: spec.name, isDemo: true } })).id;
 
     // A template is matched by name within the organization; an existing one is left as it is.
     for (const template of spec.templates ?? []) {

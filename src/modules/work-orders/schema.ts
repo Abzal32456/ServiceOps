@@ -73,6 +73,8 @@ export const workOrderListQuery = z.object({
   customerId: filterId(),
   locationId: filterId(),
   assetId: filterId(),
+  /** "inactive": open work orders whose assignee is switched off or is no longer a technician. */
+  assignee: z.enum(["inactive"]).optional().catch(undefined),
   page: z.coerce.number().int().min(1).catch(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).catch(DEFAULT_PAGE_SIZE),
 });
@@ -95,6 +97,8 @@ export type WorkOrderView = {
   assetName: string | null;
   assigneeId: string | null;
   assigneeName: string | null;
+  /** The assignee is switched off, or no longer a technician: the work order needs a new one. */
+  assigneeUnavailable: boolean;
   /** Hidden (null) for a technician: they only learn that the work order was cancelled, not why. */
   cancelReason: string | null;
   cancelledAt: Date | null;

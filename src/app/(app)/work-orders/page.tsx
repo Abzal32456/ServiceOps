@@ -50,7 +50,7 @@ export default async function WorkOrdersPage({
     ])
   ).filter((chip): chip is { key: "customerId" | "locationId" | "assetId"; label: string } => Boolean(chip));
 
-  const filtered = Boolean(params.q || params.status || params.priority || chips.length > 0);
+  const filtered = Boolean(params.q || params.status || params.priority || params.assignee || chips.length > 0);
 
   return (
     <section className="flex flex-col gap-4">
@@ -94,6 +94,10 @@ export default async function WorkOrdersPage({
                 {ru.workOrders.priorities[priority]}
               </option>
             ))}
+          </NativeSelect>
+          <NativeSelect name="assignee" defaultValue={params.assignee ?? ""} aria-label={ru.workOrders.assigneeFilter}>
+            <option value="">{ru.workOrders.anyAssignee}</option>
+            <option value="inactive">{ru.workOrders.assigneeInactiveFilter}</option>
           </NativeSelect>
         </div>
       </form>
@@ -139,6 +143,7 @@ export default async function WorkOrdersPage({
                   {[order.customerName, order.locationName, order.assetName].filter(Boolean).join(" · ")}
                   {" · "}
                   {order.assigneeName ?? ru.workOrders.unassigned}
+                  {order.assigneeUnavailable ? ` (${ru.workOrders.assigneeInactive})` : null}
                 </span>
               </Link>
             </li>

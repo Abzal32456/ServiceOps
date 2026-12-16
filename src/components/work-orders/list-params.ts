@@ -9,6 +9,8 @@ export type WorkOrderListParams = {
   customerId?: string | undefined;
   locationId?: string | undefined;
   assetId?: string | undefined;
+  /** "inactive": only work orders whose assignee is switched off. */
+  assignee?: string | undefined;
   page: number;
 };
 
@@ -28,13 +30,14 @@ export function readWorkOrderListParams(raw: RawParams): WorkOrderListParams {
     customerId: uuid(first(raw["customerId"])),
     locationId: uuid(first(raw["locationId"])),
     assetId: uuid(first(raw["assetId"])),
+    assignee: first(raw["assignee"]) === "inactive" ? "inactive" : undefined,
     page: Number.isInteger(page) && page > 0 ? page : 1,
   };
 }
 
 export function workOrdersHref(params: Partial<WorkOrderListParams>): string {
   const search = new URLSearchParams();
-  for (const key of ["q", "status", "priority", "customerId", "locationId", "assetId"] as const) {
+  for (const key of ["q", "status", "priority", "customerId", "locationId", "assetId", "assignee"] as const) {
     const value = params[key];
     if (value) search.set(key, value);
   }

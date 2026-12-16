@@ -30,26 +30,41 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <LogoutButton />
         </div>
       </header>
-      <nav aria-label={ru.states.mainNav} className="border-b text-sm">
-        <div className="mx-auto flex max-w-3xl flex-wrap gap-x-4 gap-y-1 px-4 py-2">
-          <Link href="/dashboard" className="underline-offset-4 hover:underline">
-            {ru.dashboard.title}
-          </Link>
-          <Link href="/customers" className="underline-offset-4 hover:underline">
-            {ru.customers.nav}
-          </Link>
-          {can(auth, "work_order:read_assigned") ? (
-            <Link href="/my-work-orders" className="underline-offset-4 hover:underline">
-              {ru.workOrders.myNav}
+      {auth.mustChangePassword ? null : (
+        <nav aria-label={ru.states.mainNav} className="border-b text-sm">
+          <div className="mx-auto flex max-w-3xl flex-wrap gap-x-4 gap-y-1 px-4 py-2">
+            <Link href="/dashboard" className="underline-offset-4 hover:underline">
+              {ru.dashboard.title}
             </Link>
-          ) : null}
-          {can(auth, "work_order:read") ? (
-            <Link href="/work-orders" className="underline-offset-4 hover:underline">
-              {ru.workOrders.nav}
+            <Link href="/customers" className="underline-offset-4 hover:underline">
+              {ru.customers.nav}
             </Link>
-          ) : null}
-        </div>
-      </nav>
+            {can(auth, "work_order:read_assigned") ? (
+              <Link href="/my-work-orders" className="underline-offset-4 hover:underline">
+                {ru.workOrders.myNav}
+              </Link>
+            ) : null}
+            {can(auth, "work_order:read") ? (
+              <Link href="/work-orders" className="underline-offset-4 hover:underline">
+                {ru.workOrders.nav}
+              </Link>
+            ) : null}
+            {can(auth, "checklist_template:manage") ? (
+              <Link href="/templates" className="underline-offset-4 hover:underline">
+                {ru.templates.nav}
+              </Link>
+            ) : null}
+            {can(auth, "user:manage") ? (
+              <Link href="/users" className="underline-offset-4 hover:underline">
+                {ru.users.nav}
+              </Link>
+            ) : null}
+            <Link href="/account" className="underline-offset-4 hover:underline">
+              {ru.account.nav}
+            </Link>
+          </div>
+        </nav>
+      )}
       <main id="main" tabIndex={-1} className="mx-auto max-w-3xl p-4 outline-none">
         {children}
       </main>

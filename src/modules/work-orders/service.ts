@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, WorkOrderStatus } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
@@ -7,6 +7,7 @@ import { toPage, type Page } from "@/platform/pagination";
 import { assertCan, can } from "@/platform/rbac";
 import { containsText } from "@/platform/search";
 import { parseId } from "@/platform/zod";
+import { formatWorkOrderNumber } from "@/platform/work-order-number";
 import { getAsset } from "@/modules/assets";
 import { record, type AuditSnapshot } from "@/modules/audit";
 import { countPhotos } from "@/modules/attachments";
@@ -45,15 +46,12 @@ const ROW_SELECT = {
   createdAt: true,
   location: { select: { name: true, address: true, customerId: true, customer: { select: { name: true } } } },
   asset: { select: { name: true } },
-  assignee: { select: { name: true } },
+  assignee: { select: { name: true, isActive: true, role: true } },
 } satisfies Prisma.WorkOrderSelect;
 
 type Row = Prisma.WorkOrderGetPayload<{ select: typeof ROW_SELECT }>;
 
-/** "WO-0001". The sequence is per organization; numbers past 9999 simply grow (WO-10000). */
-export function formatWorkOrderNumber(seq: number): string {
-  return `WO-${String(seq).padStart(4, "0")}`;
-}
+export { formatWorkOrderNumber };
 
 /** `forTechnician`: a technician learns that a work order was cancelled, never the (internal) reason. */
 function toView(row: Row, forTechnician = false): WorkOrderView {
@@ -68,6 +66,7 @@ function toView(row: Row, forTechnician = false): WorkOrderView {
     locationAddress: location.address,
     assetName: asset?.name ?? null,
     assigneeName: assignee?.name ?? null,
+    assigneeUnavailable: assignee ? !assignee.isActive || assignee.role !== "technician" : false,
   };
 }
 
@@ -129,6 +128,15 @@ export async function listWorkOrders(
     ...(query.assetId ? { assetId: query.assetId } : {}),
     ...(query.customerId ? { location: { customerId: query.customerId } } : {}),
     ...(query.q ? { OR: [{ title: containsText(query.q) }, ...(number ? [{ number: Number(number) }] : [])] } : {}),
+    // Work that is still open but whose holder was switched off (or is no longer a technician): to be reassigned.
+    ...(query.assignee === "inactive"
+      ? {
+          AND: [
+            { status: { in: ["assigned", "in_progress"] as WorkOrderStatus[] } },
+            { assignee: { is: { OR: [{ isActive: false }, { role: { not: "technician" as const } }] } } },
+          ],
+        }
+      : {}),
   };
   const [rows, total] = await Promise.all([
     db.workOrder.findMany({

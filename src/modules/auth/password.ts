@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { randomBytes, randomInt, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
 
 // scrypt from node:crypto: no extra dependency. Parameters are stored in the hash,
 // so they can be raised later without invalidating existing passwords.
@@ -42,4 +42,16 @@ export async function verifyPassword(password: string, stored: string): Promise<
   } catch {
     return false;
   }
+}
+
+// No look-alike characters (0/O, 1/l/I): a temporary password is read aloud or typed from a screen.
+const TEMPORARY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+export const TEMPORARY_PASSWORD_LENGTH = 14;
+
+/** A random temporary password (14 characters from a 56-character alphabet, about 81 bits). Shown once, never stored. */
+export function generateTemporaryPassword(): string {
+  let password = "";
+  for (let i = 0; i < TEMPORARY_PASSWORD_LENGTH; i++)
+    password += TEMPORARY_ALPHABET[randomInt(TEMPORARY_ALPHABET.length)];
+  return password;
 }

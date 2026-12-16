@@ -95,7 +95,21 @@ export default async function WorkOrderPage({ params }: { params: Promise<{ id: 
               ),
             },
             { label: ru.workOrders.address, value: order.locationAddress },
-            { label: ru.workOrders.assignee, value: order.assigneeName ?? ru.workOrders.unassigned },
+            {
+              label: ru.workOrders.assignee,
+              value: order.assigneeName ? (
+                <>
+                  {order.assigneeName}
+                  {order.assigneeUnavailable ? (
+                    <span className="ml-2 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800">
+                      {ru.workOrders.assigneeInactive}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                ru.workOrders.unassigned
+              ),
+            },
             { label: ru.workOrders.created, value: formatDateTime(order.createdAt, timezone) },
             ...(order.startedAt
               ? [{ label: ru.workOrders.startedAt, value: formatDateTime(order.startedAt, timezone) }]

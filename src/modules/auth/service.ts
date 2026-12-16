@@ -102,7 +102,12 @@ export async function login(rawInput: unknown, meta: { clientIp?: string | null 
 
   const session = await createSession(user.id, user.organizationId);
   return {
-    auth: { userId: user.id, organizationId: user.organizationId, role: user.role },
+    auth: {
+      userId: user.id,
+      organizationId: user.organizationId,
+      role: user.role,
+      ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
+    },
     user: { id: user.id, name: user.name, email: user.email, role: user.role },
     session,
   };

@@ -32,6 +32,9 @@ model Organization {
   timezone  String   @default("Asia/Almaty")
   // Per-organization work order counter; incremented atomically when a work order is created.
   woSeq     Int      @default(0) @map("wo_seq")
+  // True for the fictional organizations created by the demo seed. The demo's public password must stay valid, so the
+  // services refuse to change passwords, roles and accounts there (see platform/demo-guard.ts).
+  isDemo    Boolean  @default(false) @map("is_demo")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   users              User[]
@@ -50,15 +53,18 @@ model Organization {
 }
 
 model User {
-  id             String   @id @default(uuid(7)) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  organizationId     String   @map("organization_id") @db.Uuid
   // One user belongs to exactly one organization in Phase 1, so email is globally unique (stored lowercase).
-  email          String   @unique
-  name           String
-  passwordHash   String   @map("password_hash")
-  role           Role
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  email              String   @unique
+  name               String
+  passwordHash       String   @map("password_hash")
+  role               Role
+  isActive           Boolean  @default(true) @map("is_active")
+  // Set for a new account and after an admin's password reset: until the user chooses their own password they can do
+  // nothing else (platform/session-cookie.ts).
+  mustChangePassword Boolean  @default(false) @map("must_change_password")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   organization   Organization @relation(fields: [organizationId], references: [id])
   sessions       Session[]

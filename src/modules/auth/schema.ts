@@ -2,7 +2,7 @@ import { z } from "zod";
 import { requiredText, shortMessage, text } from "@/platform/zod";
 
 // Messages are stable codes; the UI translates them (see src/i18n/ru.ts).
-const email = text()
+export const emailField = text()
   .trim()
   .toLowerCase()
   .max(254, "too_long")
@@ -11,13 +11,13 @@ const email = text()
 export const signUpInput = z.object({
   organizationName: requiredText(2, 100),
   name: requiredText(2, 100),
-  email,
+  email: emailField,
   password: text().min(8, shortMessage("password_too_short")).max(128, "too_long"),
 });
 export type SignUpInput = z.input<typeof signUpInput>;
 
 export const loginInput = z.object({
-  email,
+  email: emailField,
   password: text().min(1, "required").max(128, "too_long"),
 });
 export type LoginInput = z.input<typeof loginInput>;

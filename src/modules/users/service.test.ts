@@ -34,7 +34,15 @@ describe("listUsers: tenant isolation", () => {
   it("never exposes the password hash", async () => {
     const adminA = await contextFor(world.email(world.orgA, "admin"));
     for (const user of await listUsers(adminA)) {
-      expect(Object.keys(user).sort()).toEqual(["createdAt", "email", "id", "isActive", "name", "role"]);
+      expect(Object.keys(user).sort()).toEqual([
+        "createdAt",
+        "email",
+        "id",
+        "isActive",
+        "mustChangePassword",
+        "name",
+        "role",
+      ]);
     }
   });
 

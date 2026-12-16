@@ -9,4 +9,9 @@ export type AuthContext = {
   readonly userId: string;
   readonly organizationId: string;
   readonly role: Role;
+  /**
+   * Set from the session of a user who has to choose a new password first. Only `requireAuthApi` / `requireAuthPage`
+   * act on it (everything but the password change is refused); services do not look at it.
+   */
+  readonly mustChangePassword?: boolean;
 };

@@ -87,7 +87,7 @@ describe("audit record", () => {
   it("rejects an unknown entity type, action or malformed entity id", async () => {
     await expect(
       // @ts-expect-error invalid on purpose
-      write(adminA, { entityType: "user", entityId, action: "create", before: null, after: null }),
+      write(adminA, { entityType: "customer", entityId, action: "create", before: null, after: null }),
     ).rejects.toBeInstanceOf(ValidationError);
     await expect(
       // @ts-expect-error invalid on purpose
