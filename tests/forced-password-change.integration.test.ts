@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUser } from "@/modules/users";
 import type { AuthContext } from "@/platform/auth-context";
 import { createOrg } from "./helpers";
@@ -6,8 +6,13 @@ import { type DevServer, startDevServer } from "./dev-server";
 
 // A real server: a user who signed in with a temporary password can reach nothing but the password change - not an API
 // route, not another page - until they have chosen their own password. Then everything opens, and the old password is dead.
-let server: DevServer | undefined;
-afterEach(() => server?.stop());
+// One server for the whole file: a second `next dev` on the same build directory right after killing the first can fail
+// to start in CI (the worker processes of the first one outlive it and keep the directory locked).
+let server: DevServer;
+beforeAll(async () => {
+  server = await startDevServer(".next-test-forced", {});
+}, 240_000);
+afterAll(() => server?.stop());
 
 /** An API route that needs a session; what the technician may do there is irrelevant, the error code is what we read. */
 async function probe(base: string, cookie: string) {
@@ -39,7 +44,6 @@ describe("forced password change", () => {
       role: "technician",
     });
     const temporary = temporaryPassword;
-    server = await startDevServer(".next-test-forced", {});
     const base = server.base;
 
     const first = await login(base, "tech@forced.test", temporary);
@@ -88,7 +92,6 @@ describe("forced password change", () => {
       name: "Техник Угадай",
       role: "technician",
     });
-    server = await startDevServer(".next-test-forced", {});
     const base = server.base;
     const { cookie } = await login(base, "tech@guess.test", temporaryPassword);
     const attempt = (currentPassword: string) =>
