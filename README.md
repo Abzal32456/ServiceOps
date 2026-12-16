@@ -106,7 +106,7 @@ query by its organization. More in "Architecture in one minute" below.
 
 - Web only: no native mobile app and **no offline mode**. A technician needs a connection to save answers and photos.
 - No PDF report yet (the report is an HTML page), no e-mail or SMS sending: the dispatcher copies the link.
-- No password recovery by e-mail (the product sends no mail): an admin resets a password, and a lone admin who loses theirs has no way back.
+- No password recovery by e-mail (the product sends no mail): an admin resets a password, and a lone admin who loses theirs is recovered by an operator command (`pnpm admin:reset-password`, [docs/operations.md](docs/operations.md)).
 - No SLA, inventory, integrations, notifications or AI; no Redis, queues or object storage (photos live on a local volume behind a three-method `Storage` interface).
 - Tenant isolation is checked in the application and by tests, not by database row-level security.
 - One server instance (photos are on one volume). Backups are scripts you run; see [docs/operations.md](docs/operations.md).
@@ -170,6 +170,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `pnpm db:seed:demo`                                | Same users, plus the demo world, for a public demo; needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`        |
 | `pnpm demo:reset`                                  | Deletes the demo organizations (rows and photos) and builds them again with the whole demo world; needs `--i-understand-this-deletes-demo-data` and `SEED_PASSWORD`; touches nothing that is not pure demo data |
 | `pnpm bootstrap:admin`                             | First organization and administrator (`BOOTSTRAP_ORGANIZATION`, `BOOTSTRAP_ADMIN_EMAIL`; password generated or from a variable) |
+| `pnpm admin:reset-password`                        | Recovery: new temporary password for one active user (`RESET_EMAIL`, `RESET_ORGANIZATION`), printed once; refuses the demo |
 
 ## Configuration
 
