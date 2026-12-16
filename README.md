@@ -8,7 +8,7 @@ checklist and takes photos on a phone-sized web page, and the system produces a 
 ## Demo
 
 **https://serviceops-demo.fly.dev**: a live deployment on Fly.io (Frankfurt), one machine, Managed PostgreSQL, a volume for the photos.
-The login page has three buttons (**dispatcher / technician / administrator**) that fill in the form; press "Войти". The first request after
+The home page is a landing page (in Russian) that explains the product and takes requests for a free 30-day pilot; **"Посмотреть демо"** leads to the login page, which has three buttons (**dispatcher / technician / administrator**) that fill in the form; press "Войти". The first request after
 a quiet period can take about 10 seconds while the machine wakes up (see [docs/deploy.md](docs/deploy.md), "Starter credit").
 
 The demo is a lived-in fictional world: 5 customers, 12 sites, 24 pieces of equipment and 20 work orders in every status, with
@@ -98,6 +98,9 @@ query by its organization. More in "Architecture in one minute" below.
   required items and a minimum number of photos must be done before completion.
 - **Photos** taken with the phone camera, compressed in the browser, stored behind an authorized route (never as static files).
 - **Customer report** at `/r/<token>`: an immutable snapshot taken at completion, with versions and revocation of the link.
+- **Landing page and pilot requests** (`/`, `/privacy`): problem, what works, screenshots, the pilot terms and a request form. Requests go to a global `lead` table that no tenant code can read
+  and are listed and deleted only by operator commands ([ADR 0009](docs/decisions/0009-pilot-requests-lead-table.md)); no cookies, no analytics. Only these two pages are indexed.
+  How leads and answers to outreach become interviews and hypotheses: [docs/INTERVIEWS.md](docs/INTERVIEWS.md); how a pilot is run: [docs/PILOT.md](docs/PILOT.md).
 - **Audit log** for work orders, assignments and assets (actor, organization, entity, action, before, after) written in the same transaction as the change.
 - **Operations:** closed sign-up in production, login throttling, a per-organization photo quota, security headers with a nonce-based CSP,
   a Docker image, backup/restore scripts, CI.
@@ -106,6 +109,7 @@ query by its organization. More in "Architecture in one minute" below.
 
 - Web only: no native mobile app and **no offline mode**. A technician needs a connection to save answers and photos.
 - No PDF report yet (the report is an HTML page), no e-mail or SMS sending: the dispatcher copies the link.
+- No data export and no CSV import yet (a pilot enters data by hand; the list of what is missing is in [docs/PILOT.md](docs/PILOT.md)). The landing form's contacts and requests are the owner's, not an organization's.
 - No password recovery by e-mail (the product sends no mail): an admin resets a password, and a lone admin who loses theirs is recovered by an operator command (`pnpm admin:reset-password`, [docs/operations.md](docs/operations.md)).
 - No SLA, inventory, integrations, notifications or AI; no Redis, queues or object storage (photos live on a local volume behind a three-method `Storage` interface).
 - Tenant isolation is checked in the application and by tests, not by database row-level security.
@@ -170,6 +174,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `pnpm db:seed:demo`                                | Same users, plus the demo world, for a public demo; needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`        |
 | `pnpm demo:reset`                                  | Deletes the demo organizations (rows and photos) and builds them again with the whole demo world; needs `--i-understand-this-deletes-demo-data` and `SEED_PASSWORD`; touches nothing that is not pure demo data |
 | `pnpm bootstrap:admin`                             | First organization and administrator (`BOOTSTRAP_ORGANIZATION`, `BOOTSTRAP_ADMIN_EMAIL`; password generated or from a variable) |
+| `pnpm leads:list` / `pnpm leads:delete <id>`       | Pilot requests from the landing form: list (older than 12 months are marked) / delete one by id; run inside the deployment ([docs/operations.md](docs/operations.md)) |
 | `pnpm admin:reset-password`                        | Recovery: new temporary password for one active user (`RESET_EMAIL`, `RESET_ORGANIZATION`), printed once; refuses the demo |
 
 ## Configuration
@@ -184,6 +189,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `TRUST_PROXY`            | `true` only when every request passes through a proxy that writes the client-address header itself   |
 | `CLIENT_IP_HEADER`       | Header with the client address when `TRUST_PROXY=true`: `x-forwarded-for` (default, last entry) or e.g. `fly-client-ip` on Fly.io |
 | `SEED_PASSWORD`          | Shared password for seeded users (12+ characters)                                                    |
+| `LANDING_WHATSAPP`, `LANDING_TELEGRAM`, `LANDING_EMAIL` | Contacts shown on `/` and `/privacy` (a phone, a username, an e-mail); each optional, hidden when empty or malformed; set as secrets |
 | `DEMO_MODE`, `DEMO_PASSWORD` | Demo deployment only (default off): login buttons that fill in `DEMO_PASSWORD`, a demo banner and the tour; `true` without a 12+ character password refuses to start |
 
 ## Architecture in one minute

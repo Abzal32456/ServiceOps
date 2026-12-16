@@ -11,6 +11,8 @@ const ALLOWED = new Set([
   "prisma/leads-delete.ts",
   "tests/ops-scripts.integration.test.ts",
   "tests/helpers.ts",
+  "tests/landing.integration.test.ts",
+  "tests/landing-demo.integration.test.ts",
 ]);
 
 function files(dir: string): string[] {

@@ -1041,3 +1041,38 @@ Documentation: operations.md (the command), ADR 0008 (consequences updated), INT
 ### Numbers (debt closing)
 
 - Tests: 697 in 51 files (`pnpm test`: 670 in 47 files; `pnpm test:integration`: 27 in 4 files, also without a `.env`). Typecheck, lint and `next build` clean.
+
+## Landing page and pilot requests (2026-12-16)
+
+The demo becomes a page that sells a pilot. Everything customer-facing below is a hypothesis (**verify via interviews**).
+
+- **`/` for visitors** (signed-in users still go to `/dashboard`): Russian, no statistics or invented numbers. The problem of a service company, four capabilities that really work
+  (work order and assignment, checklist and photos on the phone, customer report by link, asset history and QR), three real screenshots from the demo (re-encoded, 18-42 KB each),
+  an honest "what to know now" list (needs internet, no PDF, no integrations), the pilot section (free, 30 days, first 3 companies; included / not included; "ищем компании", no promised result),
+  contacts and the form. "Посмотреть демо" goes to `/login`, whose demo buttons exist only in `DEMO_MODE`; the page itself shows no demo text or password in either mode (tested on a real server with the mode on and off).
+- **`/privacy`**: what is collected, why, **12 months by default (an assumption, not a legal opinion)**, where it lives, deletion on request via the owner's contacts. No cookies and no third-party scripts anywhere on the public pages (the CSP allows none).
+- **Contacts** from `LANDING_WHATSAPP`, `LANDING_TELEGRAM`, `LANDING_EMAIL` (`getLandingContacts`): a phone becomes `wa.me/<digits>`, a username `t.me/<name>`, a valid e-mail `mailto:`; empty or malformed means hidden, and an invalid value cannot break out of an attribute (tested).
+  They are secrets of the deployment, not in the repository. **Until the owner sets them, the live page shows no contact block.**
+- **Form and `lead` table** (ADR 0009): `lead` has no `organization_id`, no foreign keys and no trace of the visitor (no address, no user agent). Zod (name 2-100, company 2-150, a loose phone, one of four ranges, comment up to 1000, consent literally true),
+  a honeypot, the Origin check, **3 requests per client address per hour** through the login limiter (generalized to `reserveAttempt(key, {max, windowSeconds})`), **a cap of 500 rows** under an advisory lock (429 `leads_full`, nothing written; a two-request race
+  for the last place is tested). No read API and no UI: `pnpm leads:list` (marks rows older than 12 months) and `pnpm leads:delete <id>` (id mandatory), run inside the container (docs/operations.md). A test scans the source tree so that nothing else can touch the table.
+- **Indexing:** `robots.txt` allows `/$` and `/privacy$` only, the sitemap lists these two, every other route carries `X-Robots-Tag: noindex, nofollow` (the proxy for pages, `next.config.ts` for the API); a real-server test checks ten routes.
+  Metadata: `lang="ru"`, title, description, Open Graph with a 1200x630 image, Twitter card, canonical, an SVG icon.
+- **Docs:** ADR 0009; `docs/PILOT.md` (stages 0-5, Fly cost with a check date, the honest list of what the product cannot do yet); `docs/pilot-metrics.sql` (nine read-only queries, run by `tests/pilot-metrics.test.ts` on the demo world on every test run);
+  INTERVIEWS.md (how leads and answers to outreach become records, new hypothesis Г-26); README and operations.md (commands, variables).
+- Also: the unreachable `ambiguous_user` branch of `admin:reset-password` was removed (addresses are unique globally; commit `a283c58`). The image now copies `public/` (the standalone output does not include it).
+
+### Assumptions to verify via interviews
+
+- That a free 30-day pilot with these exclusions is what first companies accept, and that they pay afterwards (Г-26). The ranges 1-5 / 6-20 / 21-50 / 50+ are guesses (Г-22).
+- Retention of 12 months for requests; 3 requests per address per hour; a cap of 500 rows: all numbers chosen without data.
+- That companies reach the page through messages that the owner sends, so conversion cannot be measured by analytics (there is none, on purpose): it is counted by hand (INTERVIEWS.md).
+
+### Gaps and technical debt
+
+- **Every deployment serves the landing page,** including a future pilot customer's own app; there is no switch to turn it off (no consumer yet).
+- **Retention is manual:** nothing deletes old leads by itself (no scheduler in Phase 1); `leads:list` marks them.
+- **A shared counter when the client address is unknown** (`TRUST_PROXY` off): three requests an hour for the whole site. On Fly the address is known.
+- The form has no CAPTCHA (a honeypot, a per-address limit and the cap instead); a determined script with many addresses can fill the 500 rows, and then the form answers 429 until the operator deletes some.
+- The pilot guide describes a separate Fly app and its cost but creates nothing; the cost figures come from Fly's pages on the check date (the per-GB volume rate came from a Fly blog post and is not on the pricing page).
+- Checked by eye at 375 px and 1280 px (landing, form with errors and success); `/privacy` by text and by the integration test only. No horizontal scroll at 375 px.

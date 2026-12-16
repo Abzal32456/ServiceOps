@@ -125,6 +125,25 @@ The last line of the output is the password; hand it over in person or through a
 On the public demo the command refuses (`demo_restricted`): `DEMO_MODE` applies to the whole deployment, so a real pilot needs an app of its own. In the demo (`DEMO_MODE`, demo organizations) all of this is refused with
 `demo_restricted` (ADR 0008).
 
+## Leads: requests for the pilot
+
+The landing page (`/`) has a form; its requests are rows of the global `lead` table (ADR 0009). There is no screen for them: the operator reads and deletes them inside the deployment.
+The output contains personal data (name, company, phone, comment): do not paste it into chats or tickets.
+
+```powershell
+# list, newest first; rows older than 12 months are marked for deletion
+& $fly machine exec <machine-id> -a <app> --timeout 120 "ops-script prisma/leads-list.ts"
+# delete ONE request by its id (printed by the list); there is no "delete all"; this is how a person's data is removed on their request
+& $fly machine exec <machine-id> -a <app> --timeout 120 "ops-script prisma/leads-delete.ts <id>"
+# anywhere else, in the checkout or the container with DATABASE_URL set:
+#   pnpm leads:list
+#   pnpm leads:delete <id>        (or LEAD_ID=<id> pnpm leads:delete)
+```
+
+(`fly ssh console -C "..."` works the same when the tunnel answers.) Retention is **12 months by default** (a stated assumption, shown on `/privacy`): look at the list about once a month and delete what is older, and anything somebody asked to be removed.
+At most 500 requests are kept: when the table is full the form answers 429 `leads_full` and writes nothing, so a full table means "delete the old ones", not "the form is broken".
+Limits of the form: 3 requests per client address per hour, a honeypot field, an Origin check; no cookies, no analytics.
+
 ## Updating the application
 
 1. Take a backup. 2. `fly deploy` (the release command applies the migrations first; a failing migration stops the release and the
@@ -169,6 +188,7 @@ Caddy) add HSTS there, and set `TRUST_PROXY=true` only if that proxy appends the
 | `TRUST_PROXY`                              | `true` only when every request passes through a proxy that writes the client address header itself |
 | `CLIENT_IP_HEADER`                         | which header carries it: default `x-forwarded-for` (last entry); `fly-client-ip` on Fly.io |
 | `DEMO_MODE`, `DEMO_PASSWORD`               | demo deployment only, default off: login buttons that fill in the public demo password, a banner and the tour; `true` without a 12+ character password refuses to start |
+| `LANDING_WHATSAPP`, `LANDING_TELEGRAM`, `LANDING_EMAIL` | contacts on the landing page and `/privacy`: a phone (`+7...`), a username (with or without `@`), an e-mail. Each is optional and ignored when empty or malformed; nothing is shown for an empty one. Set with `fly secrets set` (they are personal data of the owner, so they are not in `fly.toml` or the repository) |
 | `BOOTSTRAP_*`, `SEED_PASSWORD`             | only for the one-off commands; never stored                                             |
 
 ## Logs
