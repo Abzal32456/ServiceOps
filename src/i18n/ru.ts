@@ -427,6 +427,8 @@ export const ru = {
     invalid_item_id: "Некорректный пункт чек-листа",
     unit_only_for_number: "Единица нужна только для числа",
     invalid_number: "Некорректное число",
+    consent_required: "Нужно ваше согласие, чтобы отправить заявку",
+    leads_full: "Приём заявок временно закрыт. Напишите нам напрямую",
   } as Record<string, string>,
 } as const;
 

@@ -173,3 +173,49 @@ describe("admin:reset-password", () => {
     await expect(login({ email: "boss@example.test", password: "the-old-password-1" })).resolves.toBeDefined();
   }, 120_000);
 });
+
+describe("leads:list and leads:delete", () => {
+  it("lists the requests, deletes exactly one by id, and needs the id", async () => {
+    const a = await db.lead.create({
+      data: {
+        name: "Первый Заявитель",
+        company: "Компания А",
+        phone: "+7 700 000 00 01",
+        technicians: "1-5",
+        comment: "строка\nвторая",
+      },
+    });
+    const old = await db.lead.create({
+      data: {
+        name: "Старый Заявитель",
+        company: "Компания Б",
+        phone: "+7 700 000 00 02",
+        technicians: "6-20",
+        createdAt: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const listed = await script("prisma/leads-list.ts", {});
+    expect(listed.code, listed.out).toBe(0);
+    expect(listed.out).toMatch(/Requests: 2/);
+    expect(listed.out).toContain("Первый Заявитель");
+    expect(listed.out).toContain("строка вторая");
+    const lines = listed.out.split(/\r?\n/);
+    expect(lines.find((l) => l.includes(old.id))).toMatch(/older than 12 months/);
+    expect(lines.find((l) => l.includes(a.id))).not.toMatch(/older than/);
+
+    const missing = await script("prisma/leads-delete.ts", {});
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/id of the request is required/);
+    expect(await db.lead.count()).toBe(2);
+
+    const unknown = await script("prisma/leads-delete.ts", {}, ["019a0000-0000-7000-8000-000000000000"]);
+    expect(unknown.code).toBe(1);
+    expect(unknown.out).toMatch(/Not deleted: not_found/);
+    expect(await db.lead.count()).toBe(2);
+
+    const deleted = await script("prisma/leads-delete.ts", {}, [old.id]);
+    expect(deleted.code, deleted.out).toBe(0);
+    expect((await db.lead.findMany()).map((l) => l.id)).toEqual([a.id]);
+  }, 120_000);
+});

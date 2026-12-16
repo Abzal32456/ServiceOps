@@ -5,7 +5,7 @@ import { createPasswordSource, DEMO_ORGANIZATIONS, seedDemoData } from "@/seed/d
 
 export async function resetDatabase(): Promise<void> {
   await db.$executeRawUnsafe(
-    'TRUNCATE TABLE "audit_log", "login_attempt", "report", "attachment", "checklist_result", "checklist_template", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "audit_log", "login_attempt", "lead", "report", "attachment", "checklist_result", "checklist_template", "work_order", "asset", "location", "customer", "session", "user", "organization" RESTART IDENTITY CASCADE',
   );
 }
 

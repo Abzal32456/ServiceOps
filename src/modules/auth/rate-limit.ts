@@ -39,20 +39,30 @@ export function passwordChangeKey(userId: string, ip: string | null): string {
  * seconds until the window ends).
  */
 export async function reserveLoginAttempt(key: string): Promise<void> {
+  await reserveAttempt(key, { max: LOGIN_MAX_ATTEMPTS, windowSeconds: LOGIN_WINDOW_SECONDS });
+}
+
+/**
+ * The same fixed-window counter with its own limits, for other callers (the public pilot request form: 3 per hour per
+ * address). `key` must be namespaced by the caller so that counters never share a row. Throws TooManyRequestsError
+ * (Retry-After = seconds until the window ends) when this attempt is over `max`.
+ */
+export async function reserveAttempt(key: string, limit: { max: number; windowSeconds: number }): Promise<void> {
+  const windowSeconds = limit.windowSeconds;
   const [row] = await db.$queryRaw<{ attempts: number; retryAfter: number }[]>`
     INSERT INTO login_attempt (key, attempts, window_started_at)
     VALUES (${key}, 1, now())
     ON CONFLICT (key) DO UPDATE SET
       attempts = CASE
-        WHEN login_attempt.window_started_at <= now() - make_interval(secs => ${LOGIN_WINDOW_SECONDS}::double precision)
+        WHEN login_attempt.window_started_at <= now() - make_interval(secs => ${windowSeconds}::double precision)
         THEN 1 ELSE LEAST(login_attempt.attempts + 1, 1000) END,
       window_started_at = CASE
-        WHEN login_attempt.window_started_at <= now() - make_interval(secs => ${LOGIN_WINDOW_SECONDS}::double precision)
+        WHEN login_attempt.window_started_at <= now() - make_interval(secs => ${windowSeconds}::double precision)
         THEN now() ELSE login_attempt.window_started_at END
     RETURNING attempts,
       GREATEST(1, CEIL(EXTRACT(EPOCH FROM (
-        window_started_at + make_interval(secs => ${LOGIN_WINDOW_SECONDS}::double precision) - now()))))::int AS "retryAfter"`;
-  if (row && row.attempts > LOGIN_MAX_ATTEMPTS) throw new TooManyRequestsError(row.retryAfter);
+        window_started_at + make_interval(secs => ${windowSeconds}::double precision) - now()))))::int AS "retryAfter"`;
+  if (row && row.attempts > limit.max) throw new TooManyRequestsError(row.retryAfter);
   // Housekeeping: old windows are of no use to anyone.
   await db.$executeRaw`
     DELETE FROM login_attempt WHERE window_started_at < now() - make_interval(secs => ${PURGE_AFTER_SECONDS}::double precision)`;

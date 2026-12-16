@@ -24,7 +24,9 @@
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "demo:reset": "tsx prisma/demo-reset.ts",
     "bootstrap:admin": "tsx prisma/bootstrap-admin.ts",
-    "admin:reset-password": "tsx prisma/admin-reset-password.ts"
+    "admin:reset-password": "tsx prisma/admin-reset-password.ts",
+    "leads:list": "tsx prisma/leads-list.ts",
+    "leads:delete": "tsx prisma/leads-delete.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

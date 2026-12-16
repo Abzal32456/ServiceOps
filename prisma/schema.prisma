@@ -346,3 +346,21 @@ model LoginAttempt {
   @@index([windowStartedAt])
   @@map("login_attempt")
 }
+
+// Requests for a pilot from the public landing page. A GLOBAL table owned by the platform operator, deliberately WITHOUT
+// organization_id: a lead is a person who is not (yet) a customer, so it belongs to no organization, and nothing of any
+// organization may read it. No foreign keys, no relation to any tenant table, no read path in the application: only the
+// ops commands `pnpm leads:list` and `pnpm leads:delete` (docs/operations.md) read it. See ADR 0009.
+model Lead {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  name        String
+  company     String
+  phone       String
+  /// One of the ranges of the form: "1-5", "6-20", "21-50", "50+".
+  technicians String
+  comment     String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("lead")
+}

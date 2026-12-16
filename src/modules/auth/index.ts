@@ -7,5 +7,6 @@ export {
   LOGIN_WINDOW_SECONDS,
   clearLoginAttempts,
   passwordChangeKey,
+  reserveAttempt,
   reserveLoginAttempt,
 } from "./rate-limit";
