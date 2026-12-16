@@ -5,7 +5,7 @@
 //   (in the image: env RESET_EMAIL=... RESET_ORGANIZATION=... ops-script prisma/admin-reset-password.ts)
 //   RESET_EMAIL          the user's e-mail (required)
 //   RESET_ORGANIZATION   the exact name of the user's organization (required: a typo must not reach another account)
-// Refuses for a demo organization and when DEMO_MODE is on, for an unknown or inactive user and for an ambiguous match.
+// Refuses for a demo organization and when DEMO_MODE is on, for an unknown or inactive user.
 // The password is shown only here: it is not logged, not audited and stored only as a hash.
 
 export {};

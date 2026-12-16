@@ -1011,7 +1011,6 @@ Not hypotheses: a real company cannot use the product without them. PDF, offline
   A real customer needs a higher plan or a scheduled off-site dump.
 - `is_demo` is not backfilled for organizations that existed before the admin tools stage; the live demo is covered by `DEMO_MODE` and `demo:reset` recreates the organizations with the flag.
 - The retry in the release command is tested against a stand-in for Prisma and the error text Fly showed; the real transient failure is not reproducible on demand.
-- The operator's reset has a branch for an ambiguous match (409 `ambiguous_user`) that cannot be reached today: e-mail addresses are unique across the system, so it is defensive and untested.
 - Checked by eye at 375 px (create user + temporary password, forced change page, template editor with validation errors, template list) and 1280 px (user list); not every new page at both widths.
 
 ### Numbers

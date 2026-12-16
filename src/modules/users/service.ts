@@ -320,8 +320,8 @@ export async function resetUserPassword(ctx: AuthContext, rawId: string): Promis
  * The operator's recovery path, run from a shell inside the deployment (`pnpm admin:reset-password`; no signed-in user,
  * so no `ctx`): sets a new temporary password for ONE existing, active user, forces its change, signs the user out
  * everywhere and writes an audit record whose actor is null (the new password is in no record). The account is found
- * by e-mail AND the exact organization name: no match is 404 `user_not_found`, more than one 409 `ambiguous_user`,
- * an inactive account 409 `user_inactive`. Refused (403 `demo_restricted`) for a demo organization and wherever
+ * by e-mail (unique across the system) AND the exact organization name: no match is 404 `user_not_found`, an
+ * inactive account 409 `user_inactive`. Refused (403 `demo_restricted`) for a demo organization and wherever
  * DEMO_MODE is on. Unlike the admin's reset it may be used on the last admin: that is what it is for.
  */
 export async function resetPasswordByOperator(rawInput: unknown): Promise<UserWithTemporaryPassword> {
@@ -329,14 +329,11 @@ export async function resetPasswordByOperator(rawInput: unknown): Promise<UserWi
   if (isDemoMode()) throw new ForbiddenError("demo_restricted");
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
-  const matches = await db.user.findMany({
+  const match = await db.user.findFirst({
     where: { email: input.email, organization: { name: input.organization } },
     select: { id: true, organizationId: true },
-    take: 2,
   });
-  if (matches.length === 0) throw new NotFoundError("user_not_found");
-  const [match] = matches;
-  if (matches.length > 1 || !match) throw new ConflictError("ambiguous_user");
+  if (!match) throw new NotFoundError("user_not_found");
   const ctx = { organizationId: match.organizationId };
   const user = await db.$transaction(async (tx) => {
     await lockOrganization(tx, ctx);
