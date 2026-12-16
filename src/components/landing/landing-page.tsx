@@ -110,6 +110,7 @@ export function LandingPage({ contacts }: { contacts: LandingContacts }) {
                   height={shot.height}
                   alt={shot.alt}
                   unoptimized
+                  style={{ maxWidth: shot.width }}
                   className="h-auto w-full rounded-lg border"
                 />
                 <span className="text-muted-foreground text-sm">{shot.caption}</span>
