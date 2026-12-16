@@ -41,8 +41,11 @@ recover a forgotten password. The same screens must not let a visitor of the pub
 
 ## Consequences
 
-- Gap: no throttle on current-password guesses in `changeOwnPassword` (the login has one); a stolen session could guess the old password.
-- Gap: `startWorkOrder` does not look at the assignee's activity, so a start that races with a deactivation can slip through; the
-  deactivation check locks the technician's work orders first, which narrows the window, it does not close it.
+- Closed afterwards (debt-closing stage): `changeOwnPassword` is throttled with the login limiter under its own key (user + client address);
+  `startWorkOrder` locks the work order and then the user row and refuses an inactive assignee (409 `assignee_inactive`), so a start that races with a
+  deactivation loses or wins cleanly; the organization lock is `FOR NO KEY UPDATE` so that it cannot deadlock with the audit foreign keys of work order changes.
+- A lone admin who loses their password is recovered by an operator command (`pnpm admin:reset-password`, docs/operations.md), not by the product.
+- `DEMO_MODE` is a switch of the whole deployment: on the demo app these operations (and the operator command) are refused for everybody, so a pilot with real
+  people needs a separate Fly app (own database and volume) without the switch.
 - Live organizations created before this stage have `is_demo = false`; the live demo is covered by `DEMO_MODE`, and `demo:reset`
   recreates the organizations with the flag.
