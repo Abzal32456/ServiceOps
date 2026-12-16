@@ -24,6 +24,15 @@ export const userRoleInput = z.object({ role: userRole });
 
 const newPassword = text().min(8, shortMessage("password_too_short")).max(128, "too_long");
 
+/**
+ * The operator's recovery command: the e-mail and the exact name of the organization it belongs to (both required, so a
+ * typo cannot reach somebody else's account).
+ */
+export const opsPasswordResetInput = z.object({
+  email: emailField,
+  organization: z.string().trim().min(1, "required").max(200, "too_long"),
+});
+
 /** A user changing their own password: the current one proves it is them, not whoever holds an open session. */
 export const passwordChangeInput = z.object({
   currentPassword: text().min(1, "required").max(128, "too_long"),

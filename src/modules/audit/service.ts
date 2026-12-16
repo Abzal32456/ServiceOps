@@ -29,11 +29,32 @@ function toJson(snapshot: AuditSnapshot | null): Prisma.InputJsonValue | typeof 
  * is append-only in code (ESLint forbids update/delete on it) and there is deliberately no read API yet.
  */
 export async function record(tx: Prisma.TransactionClient, ctx: AuthContext, entry: AuditEntryInput): Promise<void> {
+  await insert(tx, ctx.organizationId, ctx.userId, entry);
+}
+
+/**
+ * Like `record`, for an action that nobody is signed in for: an operator's command inside the container (the actor is
+ * stored as null, which is what `actor_user_id` being nullable was reserved for). Same transaction rule as `record`.
+ */
+export async function recordAsSystem(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  entry: AuditEntryInput,
+): Promise<void> {
+  await insert(tx, organizationId, null, entry);
+}
+
+async function insert(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  actorUserId: string | null,
+  entry: AuditEntryInput,
+): Promise<void> {
   const { entityType, entityId, action } = parseWith(auditEntry, entry);
   await tx.auditLog.create({
     data: {
-      organizationId: ctx.organizationId,
-      actorUserId: ctx.userId,
+      organizationId,
+      actorUserId,
       entityType,
       entityId,
       action,

@@ -8,6 +8,7 @@ export {
   reactivateUser,
   changeUserRole,
   resetUserPassword,
+  resetPasswordByOperator,
   changeOwnPassword,
   listTechnicians,
   getAssignableTechnician,

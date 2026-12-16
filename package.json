@@ -23,7 +23,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "demo:reset": "tsx prisma/demo-reset.ts",
-    "bootstrap:admin": "tsx prisma/bootstrap-admin.ts"
+    "bootstrap:admin": "tsx prisma/bootstrap-admin.ts",
+    "admin:reset-password": "tsx prisma/admin-reset-password.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

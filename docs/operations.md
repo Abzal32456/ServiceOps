@@ -108,8 +108,21 @@ Admins manage people in the app (`/users`): create (the temporary password is sh
 deactivate and reactivate, change the role, reset a password. A new or reset user must choose their own password at the first sign-in
 before anything else opens. At most 50 active users per organization. An admin cannot deactivate or reset themselves and the last active
 admin cannot be removed or demoted; a technician with work in progress cannot be deactivated until that work is finished or cancelled.
-Keep at least two admins: if the only admin loses their password there is **no recovery path** (no e-mail reset, the product sends no mail;
-`bootstrap:admin` creates a new organization and refuses to run once users exist). That is recorded as technical debt in docs/PROGRESS.md. In the demo (`DEMO_MODE`, demo organizations) all of this is refused with
+A forgotten password is reset by another admin. If the **only** admin loses theirs, an operator with shell access to the deployment runs the recovery command
+(no e-mail is sent: the product sends no mail). It sets a new temporary password for that one user, prints it **once**, signs the user out everywhere and forces a change
+at the next sign-in; it needs the exact e-mail and the exact organization name and refuses an unknown or inactive user, a demo organization and any deployment with `DEMO_MODE` on:
+
+```powershell
+# on Fly.io (PowerShell; $fly is the flyctl path, see docs/deploy.md)
+& $fly ssh console -a <app> -C "env RESET_EMAIL='anna@example.com' RESET_ORGANIZATION='My Company' ops-script prisma/admin-reset-password.ts"
+# if the ssh tunnel times out (it did here): the same through the API, with the machine id from `fly machine list -a <app>`
+& $fly machine exec <machine-id> -a <app> --timeout 120 "env RESET_EMAIL='anna@example.com' RESET_ORGANIZATION='My Company' ops-script prisma/admin-reset-password.ts"
+# anywhere else, in the checkout or the container with DATABASE_URL set:
+#   RESET_EMAIL=anna@example.com RESET_ORGANIZATION='My Company' pnpm admin:reset-password
+```
+
+The last line of the output is the password; hand it over in person or through a channel you trust. The audit log records the reset with no actor (`via: operator_command`).
+On the public demo the command refuses (`demo_restricted`): `DEMO_MODE` applies to the whole deployment, so a real pilot needs an app of its own. In the demo (`DEMO_MODE`, demo organizations) all of this is refused with
 `demo_restricted` (ADR 0008).
 
 ## Updating the application

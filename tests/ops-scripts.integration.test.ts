@@ -122,3 +122,54 @@ describe("bootstrap:admin", () => {
     expect(result.out).toMatch(/BOOTSTRAP_ORGANIZATION and BOOTSTRAP_ADMIN_EMAIL are required/);
   }, 90_000);
 });
+
+describe("admin:reset-password", () => {
+  const boot = { BOOTSTRAP_ORGANIZATION: "Север Климат", BOOTSTRAP_ADMIN_EMAIL: "boss@example.test" };
+
+  it("prints a new temporary password once, signs the user out and forces a change; refuses a wrong organization", async () => {
+    const created = await script("prisma/bootstrap-admin.ts", {
+      ...boot,
+      BOOTSTRAP_ADMIN_PASSWORD: "the-old-password-1",
+    });
+    expect(created.code, created.out).toBe(0);
+    await login({ email: "boss@example.test", password: "the-old-password-1" });
+
+    const wrong = await script("prisma/admin-reset-password.ts", {
+      RESET_EMAIL: "boss@example.test",
+      RESET_ORGANIZATION: "Другая компания",
+    });
+    expect(wrong.code).toBe(1);
+    expect(wrong.out).toMatch(/Not reset: user_not_found/);
+
+    const result = await script("prisma/admin-reset-password.ts", {
+      RESET_EMAIL: "boss@example.test",
+      RESET_ORGANIZATION: "Север Климат",
+    });
+    expect(result.code, result.out).toBe(0);
+    const password = result.out.trim().split(/\r?\n/).at(-1)!.trim();
+    expect(password).toHaveLength(14);
+    expect(result.out.split(password)).toHaveLength(2); // printed exactly once
+    await expect(login({ email: "boss@example.test", password: "the-old-password-1" })).rejects.toMatchObject({
+      status: 401,
+    });
+    const next = await login({ email: "boss@example.test", password });
+    expect(next.auth.mustChangePassword).toBe(true);
+    expect(await db.auditLog.count({ where: { action: "password_reset", actorUserId: null } })).toBe(1);
+  }, 120_000);
+
+  it("needs both parameters and refuses where DEMO_MODE is on", async () => {
+    const missing = await script("prisma/admin-reset-password.ts", {});
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/Not reset: validation_failed|Not reset: invalid/i);
+    await script("prisma/bootstrap-admin.ts", { ...boot, BOOTSTRAP_ADMIN_PASSWORD: "the-old-password-1" });
+    const demo = await script("prisma/admin-reset-password.ts", {
+      RESET_EMAIL: "boss@example.test",
+      RESET_ORGANIZATION: "Север Климат",
+      DEMO_MODE: "true",
+      DEMO_PASSWORD: "a-public-demo-password",
+    });
+    expect(demo.code).toBe(1);
+    expect(demo.out).toMatch(/Not reset: demo_restricted/);
+    await expect(login({ email: "boss@example.test", password: "the-old-password-1" })).resolves.toBeDefined();
+  }, 120_000);
+});

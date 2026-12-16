@@ -66,10 +66,7 @@ The other hypotheses are listed in the "Assumptions and gaps" of each slice; [do
   not archived) run before the transaction, and the archive guards count open work orders without locking, so a work order can be
   created in the instant its location is archived (it then sits on an archived location). Closing it needs `SELECT ... FOR SHARE` on
   the location (and asset) row inside the creating transaction, with the archive taking the matching lock. Accepted at this scale.
-- **Inactive assignee with work orders.** Deactivating a technician (no UI yet) leaves their `assigned` and `in_progress` work orders
-  with them. They cannot be assigned *to* an inactive user, but nothing moves them *away*: an `assigned` one can be reassigned, an
-  `in_progress` one cannot (reassignment is refused, see slice 7) and can only be cancelled and re-created. Needs a decision when
-  user management arrives: unassign on deactivation, a dispatcher alert, or reassignment of started jobs (verify via interviews).
+- **Inactive assignee with work orders (partly closed in the admin tools stage).** Deactivation is blocked while the technician has work in progress; with only `assigned` ones the list marks them and filters them for reassignment. What is still open: a started work order of a technician who changes role is blocked too, and an `in_progress` order cannot be reassigned (slice 7), so the only way out of a blocked deactivation is to finish or cancel that work (verify via interviews).
 
 - **Photo files and the database can disagree (accepted).** A delete removes the row and the audit record in one transaction and the file
   afterwards; if removing the file fails, an orphan file stays in the storage (logged, nothing links to it). A crash between the upload's `put`
@@ -1006,19 +1003,38 @@ Not hypotheses: a real company cannot use the product without them. PDF, offline
 - Decisions made here without a customer: the limit counts active users; an admin cannot reset their own password; an admin may demote themselves if another active admin exists;
   reactivation is also blocked in the demo.
 
-### Gaps and technical debt (added)
+### Gaps and technical debt (open after the debt-closing stage)
 
-- **No recovery for a lone admin who loses their password** (no e-mail, `bootstrap:admin` refuses once users exist). Keep two admins.
-- **No throttle on current-password guesses** in `changeOwnPassword` (login has one).
-- **Race:** `startWorkOrder` does not check the assignee's activity, so a start racing with a deactivation can get through; the deactivation check locks the technician's work orders first, which narrows it.
+- **`DEMO_MODE` applies to the whole deployment.** On the Fly app `serviceops-demo` every user-administration operation is refused for everybody (and so is the operator reset command), so a **real pilot needs a separate Fly app** (own database, own volume, no `DEMO_MODE`), not a second organization in the demo.
+- **Template edits: the last write wins.** Two people editing the same template at the same moment: the second waits for the row lock and overwrites the first; both are audited; there is no "somebody else changed this" warning.
 - **Database backups on the Developer plan:** at most the newest daily backup, no point-in-time restore; nothing runs `scripts/backup.sh` on a schedule for the Fly demo. No restore rehearsed on Fly itself.
   A real customer needs a higher plan or a scheduled off-site dump.
-- `is_demo` is not backfilled for organizations that existed before this stage; the live demo is covered by `DEMO_MODE` and `demo:reset` recreates the organizations with the flag.
+- `is_demo` is not backfilled for organizations that existed before the admin tools stage; the live demo is covered by `DEMO_MODE` and `demo:reset` recreates the organizations with the flag.
 - The retry in the release command is tested against a stand-in for Prisma and the error text Fly showed; the real transient failure is not reproducible on demand.
-- Template edits by two people at the same moment: the last one wins (the second waits for the lock; both are audited), there is no "someone else changed this" warning.
+- The operator's reset has a branch for an ambiguous match (409 `ambiguous_user`) that cannot be reached today: e-mail addresses are unique across the system, so it is defensive and untested.
 - Checked by eye at 375 px (create user + temporary password, forced change page, template editor with validation errors, template list) and 1280 px (user list); not every new page at both widths.
 
 ### Numbers
 
 - 66 files changed, +3396 / -75 lines against the commit before this stage (`6f3bcdd`, code, tests and docs).
 - Tests: 679 in 50 files (`pnpm test`: 655 in 46 files, about 3.5 min here; `pnpm test:integration`: 24 in 4 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
+
+## Debt closing (2026-12-16)
+
+Closed three debts that the admin tools stage had recorded:
+
+- **Recovery for a lone admin.** `pnpm admin:reset-password` (`prisma/admin-reset-password.ts`, service `resetPasswordByOperator`): `RESET_EMAIL` and `RESET_ORGANIZATION` (the exact name; both required),
+  one existing **active** user, a new temporary password printed once, all sessions revoked, `must_change_password` set, an audit record with a null actor (`via: operator_command`) and no password in it.
+  Refuses for demo organizations and wherever `DEMO_MODE` is on (so, as the app is deployed now, **also on the live demo**: there the command can only be shown refusing), for an unknown or inactive user. Run inside the container: docs/operations.md.
+  Tests: 7 service tests on real Postgres, 2 script tests (output, one-time print, sessions, refusal).
+- **Throttle on current-password guesses.** `changeOwnPassword` reuses the login limiter with its own key (user + client address, namespaced so it does not share a counter with the login): 5 calls in 15 minutes, then 429 with
+  `Retry-After` (also for the right password); a successful change resets the count. The demo refusal comes first and is not counted. 5 service tests, 1 HTTP test.
+- **`startWorkOrder` and deactivation.** The start locks the work order row and then the user row (`FOR SHARE`) and refuses an inactive or no-longer-technician account with 409 `assignee_inactive`; the deactivation already locks the
+  technician's work orders first, so whichever reaches the work order first wins and the other gets a 409. The check is a separate statement, not a subquery in the UPDATE, because a subquery keeps the snapshot of the statement's
+  start and would not see a deactivation that committed while the UPDATE waited. Tests: two deterministic ones, and a race test on real Postgres (8 rounds with both operations queued on the same row lock; the invariant
+  "started work held by a switched-off account" never holds).
+- **A deadlock found by that race test and fixed:** the organization lock of the admin operations was `FOR UPDATE`, which blocks the foreign-key check (`FOR KEY SHARE`) that the audit insert of a work order change makes: a
+  deactivation waiting for the work order and a start holding it while writing its audit record deadlocked (40P01, a 500). The lock is now `FOR NO KEY UPDATE`: admin operations still serialize among themselves.
+  The same deadlock was possible in the previous stage's code.
+
+Documentation: operations.md (the command), ADR 0008 (consequences updated), INTERVIEWS.md (Г-22 changed, Г-25 added).

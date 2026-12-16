@@ -2,12 +2,13 @@ import { Prisma } from "@/generated/prisma/client";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
 import { assertNotDemo, isDemoOrganization } from "@/platform/demo-guard";
-import { ConflictError, NotFoundError, ValidationError } from "@/platform/errors";
+import { isDemoMode } from "@/platform/env";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
 import { parseWith } from "@/platform/parse";
 import { assertCan } from "@/platform/rbac";
 import { formatWorkOrderNumber } from "@/platform/work-order-number";
 import { parseId } from "@/platform/zod";
-import { record, type AuditSnapshot } from "@/modules/audit";
+import { record, recordAsSystem, type AuditSnapshot } from "@/modules/audit";
 import {
   clearLoginAttempts,
   generateTemporaryPassword,
@@ -19,6 +20,7 @@ import {
 } from "@/modules/auth";
 import {
   MAX_USERS_PER_ORGANIZATION,
+  opsPasswordResetInput,
   passwordChangeInput,
   userCreateInput,
   userRoleInput,
@@ -100,11 +102,15 @@ export async function getUserWorkload(ctx: AuthContext, id: string): Promise<Use
  * foreign-key check (FOR KEY SHARE on this row) that every audit insert of a work order change makes. With FOR UPDATE a
  * deactivation waiting for a work order lock and a start holding that lock while writing its audit record deadlocked.
  */
-async function lockOrganization(tx: Prisma.TransactionClient, ctx: AuthContext): Promise<void> {
+async function lockOrganization(tx: Prisma.TransactionClient, ctx: Pick<AuthContext, "organizationId">): Promise<void> {
   await tx.$queryRaw`SELECT id FROM organization WHERE id = ${ctx.organizationId}::uuid FOR NO KEY UPDATE`;
 }
 
-async function findTarget(tx: Prisma.TransactionClient, ctx: AuthContext, rawId: string): Promise<Summary> {
+async function findTarget(
+  tx: Prisma.TransactionClient,
+  ctx: Pick<AuthContext, "organizationId">,
+  rawId: string,
+): Promise<Summary> {
   const user = await tx.user.findFirst({
     where: { id: parseId(rawId), organizationId: ctx.organizationId },
     select: SUMMARY_SELECT,
@@ -304,6 +310,55 @@ export async function resetUserPassword(ctx: AuthContext, rawId: string): Promis
       action: "password_reset",
       before: auditShape(target),
       after: auditShape(updated),
+    });
+    return updated;
+  });
+  return { user, temporaryPassword };
+}
+
+/**
+ * The operator's recovery path, run from a shell inside the deployment (`pnpm admin:reset-password`; no signed-in user,
+ * so no `ctx`): sets a new temporary password for ONE existing, active user, forces its change, signs the user out
+ * everywhere and writes an audit record whose actor is null (the new password is in no record). The account is found
+ * by e-mail AND the exact organization name: no match is 404 `user_not_found`, more than one 409 `ambiguous_user`,
+ * an inactive account 409 `user_inactive`. Refused (403 `demo_restricted`) for a demo organization and wherever
+ * DEMO_MODE is on. Unlike the admin's reset it may be used on the last admin: that is what it is for.
+ */
+export async function resetPasswordByOperator(rawInput: unknown): Promise<UserWithTemporaryPassword> {
+  const input = parseWith(opsPasswordResetInput, rawInput);
+  if (isDemoMode()) throw new ForbiddenError("demo_restricted");
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hashPassword(temporaryPassword);
+  const matches = await db.user.findMany({
+    where: { email: input.email, organization: { name: input.organization } },
+    select: { id: true, organizationId: true },
+    take: 2,
+  });
+  if (matches.length === 0) throw new NotFoundError("user_not_found");
+  const [match] = matches;
+  if (matches.length > 1 || !match) throw new ConflictError("ambiguous_user");
+  const ctx = { organizationId: match.organizationId };
+  const user = await db.$transaction(async (tx) => {
+    await lockOrganization(tx, ctx);
+    const organization = await tx.organization.findUniqueOrThrow({
+      where: { id: match.organizationId },
+      select: { isDemo: true },
+    });
+    if (organization.isDemo) throw new ForbiddenError("demo_restricted");
+    const target = await findTarget(tx, ctx, match.id);
+    if (!target.isActive) throw new ConflictError("user_inactive");
+    const updated = await tx.user.update({
+      where: { id: target.id },
+      data: { passwordHash, mustChangePassword: true },
+      select: SUMMARY_SELECT,
+    });
+    await revokeSessions(tx, target.id);
+    await recordAsSystem(tx, match.organizationId, {
+      entityType: "user",
+      entityId: target.id,
+      action: "password_reset",
+      before: auditShape(target),
+      after: { ...auditShape(updated), via: "operator_command" },
     });
     return updated;
   });
