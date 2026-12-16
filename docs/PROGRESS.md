@@ -1038,3 +1038,7 @@ Closed three debts that the admin tools stage had recorded:
   The same deadlock was possible in the previous stage's code.
 
 Documentation: operations.md (the command), ADR 0008 (consequences updated), INTERVIEWS.md (Г-22 changed, Г-25 added).
+
+### Numbers (debt closing)
+
+- Tests: 697 in 51 files (`pnpm test`: 670 in 47 files; `pnpm test:integration`: 27 in 4 files, also without a `.env`). Typecheck, lint and `next build` clean.
