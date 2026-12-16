@@ -49,7 +49,7 @@ Notes:
    whether they would rather add photos after the visit from the gallery (the page forces the camera first, `capture="environment"`). Also: do
    dispatchers ever need to delete or add a technician's photo (today only the assigned technician can, and only while `in_progress`)?
 
-The other hypotheses are listed in the "Assumptions and gaps" of each slice and are not ranked yet.
+The other hypotheses are listed in the "Assumptions and gaps" of each slice; [docs/INTERVIEWS.md](INTERVIEWS.md) collects them in one table with a proposed priority, the questions to ask and an empty status column, plus the template for recording an interview.
 
 ## Technical debt (accepted, not scheduled)
 

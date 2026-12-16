@@ -78,7 +78,7 @@ query by its organization. More in "Architecture in one minute" below.
 ## What I would do next
 
 1. **Customer interviews first.** Most numbers here (minimum photos, checklist items, whether a started job can be reassigned, whether offline is needed) are
-   hypotheses marked "verify via interviews" in [docs/PROGRESS.md](docs/PROGRESS.md); the ranked list of questions is there.
+   hypotheses marked "verify via interviews" in [docs/PROGRESS.md](docs/PROGRESS.md); the ranked list of questions is there, and [docs/INTERVIEWS.md](docs/INTERVIEWS.md) has the interview template and every hypothesis in one table with an empty status column.
 2. **PDF report** on top of the HTML one (slice 11, deliberately postponed: its shape depends on what customers actually want to receive).
 3. **QR reissue:** a QR token is permanent today; an admin action that replaces it and writes an audit record is the first piece of technical debt to pay.
 4. **Mobile app and offline mode,** only if the interviews show technicians work without a connection (basements, cold rooms).
