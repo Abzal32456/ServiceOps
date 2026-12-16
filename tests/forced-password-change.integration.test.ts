@@ -79,4 +79,28 @@ describe("forced password change", () => {
     expect(second.response.status).toBe(200);
     expect((await probe(base, second.cookie)).code).toBe("forbidden");
   }, 240_000);
+
+  it("throttles guesses of the current password with a 429 and Retry-After", async () => {
+    const org = await createOrg("Guess");
+    const admin: AuthContext = { userId: org.user.id, organizationId: org.auth.organizationId, role: "admin" };
+    const { temporaryPassword } = await createUser(admin, {
+      email: "tech@guess.test",
+      name: "Техник Угадай",
+      role: "technician",
+    });
+    server = await startDevServer(".next-test-forced", {});
+    const base = server.base;
+    const { cookie } = await login(base, "tech@guess.test", temporaryPassword);
+    const attempt = (currentPassword: string) =>
+      fetch(`${base}/api/account/password`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: base, cookie },
+        body: JSON.stringify({ currentPassword, newPassword: "brand new password 1" }),
+      });
+    for (let i = 0; i < 5; i++) expect((await attempt("not the password")).status).toBe(400);
+    const blocked = await attempt(temporaryPassword);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(await blocked.json()).toMatchObject({ error: { code: "too_many_attempts" } });
+  }, 240_000);
 });

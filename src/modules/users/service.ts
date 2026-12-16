@@ -8,7 +8,15 @@ import { assertCan } from "@/platform/rbac";
 import { formatWorkOrderNumber } from "@/platform/work-order-number";
 import { parseId } from "@/platform/zod";
 import { record, type AuditSnapshot } from "@/modules/audit";
-import { generateTemporaryPassword, hashPassword, revokeSessions, verifyPassword } from "@/modules/auth";
+import {
+  clearLoginAttempts,
+  generateTemporaryPassword,
+  hashPassword,
+  passwordChangeKey,
+  reserveLoginAttempt,
+  revokeSessions,
+  verifyPassword,
+} from "@/modules/auth";
 import {
   MAX_USERS_PER_ORGANIZATION,
   passwordChangeInput,
@@ -85,10 +93,15 @@ export async function getUserWorkload(ctx: AuthContext, id: string): Promise<Use
 
 /**
  * Serializes every account change of one organization (and so the "last admin" and "50 users" checks, which read
- * other rows than the one they change). The organization row is the lock: cheap, and nothing else takes it.
+ * other rows than the one they change). The organization row is the lock: cheap (creating a work order takes it too, briefly, for the
+ * number counter).
+ *
+ * FOR NO KEY UPDATE, not FOR UPDATE: it still serializes the admin operations among themselves, but it does not block the
+ * foreign-key check (FOR KEY SHARE on this row) that every audit insert of a work order change makes. With FOR UPDATE a
+ * deactivation waiting for a work order lock and a start holding that lock while writing its audit record deadlocked.
  */
 async function lockOrganization(tx: Prisma.TransactionClient, ctx: AuthContext): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM organization WHERE id = ${ctx.organizationId}::uuid FOR UPDATE`;
+  await tx.$queryRaw`SELECT id FROM organization WHERE id = ${ctx.organizationId}::uuid FOR NO KEY UPDATE`;
 }
 
 async function findTarget(tx: Prisma.TransactionClient, ctx: AuthContext, rawId: string): Promise<Summary> {
@@ -301,14 +314,20 @@ export async function resetUserPassword(ctx: AuthContext, rawId: string): Promis
  * Any signed-in user: changes their own password. The current one must be right (400 `wrong_password` on the field
  * `currentPassword`) and the new one different from it. Every other session of the user is removed; the one that made
  * the request (`currentSessionToken`, the raw cookie value) stays. Clears `mustChangePassword`. Refused in the demo.
+ * Guesses of the current password are throttled like logins, per (user, client address): at most 5 calls per 15
+ * minutes, then 429 with Retry-After (also for the right password); a successful change starts the count afresh.
+ * `clientIp` comes from the route (platform/client-ip.ts) and is null when not trusted.
  */
 export async function changeOwnPassword(
   ctx: AuthContext,
   rawInput: unknown,
   currentSessionToken: string | null,
+  meta: { clientIp?: string | null } = {},
 ): Promise<void> {
   await assertNotDemo(db, ctx);
   const input = parseWith(passwordChangeInput, rawInput);
+  const throttleKey = passwordChangeKey(ctx.userId, meta.clientIp ?? null);
+  await reserveLoginAttempt(throttleKey);
   const passwordHash = await hashPassword(input.newPassword);
   await db.$transaction(async (tx) => {
     const row = await tx.user.findFirst({
@@ -335,6 +354,7 @@ export async function changeOwnPassword(
       after: auditShape(updated),
     });
   });
+  await clearLoginAttempts(throttleKey);
 }
 
 /** What the assignment UI needs about a technician. */

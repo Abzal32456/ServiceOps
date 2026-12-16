@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthContext } from "@/platform/auth-context";
 import { db } from "@/platform/db";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/platform/errors";
-import { login, verifyPassword } from "@/modules/auth";
+import { ConflictError, ForbiddenError, NotFoundError, TooManyRequestsError, ValidationError } from "@/platform/errors";
+import { LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS, login, verifyPassword } from "@/modules/auth";
 import { createCustomer } from "@/modules/customers";
 import { createLocation } from "@/modules/locations";
 import { assignWorkOrder, createWorkOrder, startWorkOrder } from "@/modules/work-orders";
@@ -412,6 +412,79 @@ describe("changeOwnPassword", () => {
     const [entry] = await auditFor(created.user.id).then((all) => all.filter((e) => e.action === "password_change"));
     expect(entry).toMatchObject({ before: { mustChange: true }, after: { mustChange: false } });
     expect(JSON.stringify(await db.auditLog.findMany())).not.toMatch(/brand new|scrypt/);
+  });
+
+  describe("throttling of current-password guesses", () => {
+    const guess = (ctx: AuthContext, token: string, ip: string | null = null) =>
+      changeOwnPassword(ctx, { currentPassword: "not the password", newPassword: "a brand new passphrase" }, token, {
+        clientIp: ip,
+      }).then(
+        () => "ok",
+        (error: unknown) =>
+          error instanceof TooManyRequestsError ? "429" : error instanceof ValidationError ? "400" : String(error),
+      );
+
+    it("allows five wrong guesses, then answers 429 with Retry-After, even for the right password", async () => {
+      const { created, first, ctx } = await userWithSessions();
+      const results: string[] = [];
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS; i++) results.push(await guess(ctx, first.session.token));
+      expect(results).toEqual(Array(LOGIN_MAX_ATTEMPTS).fill("400"));
+      const error = await changeOwnPassword(
+        ctx,
+        { currentPassword: created.temporaryPassword, newPassword: "a brand new passphrase" },
+        first.session.token,
+      ).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(TooManyRequestsError);
+      expect(error).toMatchObject({ status: 429, code: "too_many_attempts" });
+      expect((error as TooManyRequestsError).retryAfterSeconds).toBeGreaterThan(LOGIN_WINDOW_SECONDS - 60);
+      // Nothing changed behind the 429.
+      expect((await userRow(created.user.id)).mustChangePassword).toBe(true);
+      await expect(login({ email: "me@alpha.test", password: created.temporaryPassword })).resolves.toBeDefined();
+    });
+
+    it("counts per user and address: another user, and another address of the same user, are not blocked", async () => {
+      const { first, ctx } = await userWithSessions();
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS + 1; i++) await guess(ctx, first.session.token, "203.0.113.7");
+      expect(await guess(ctx, first.session.token, "203.0.113.7")).toBe("429");
+      expect(await guess(ctx, first.session.token, "203.0.113.8")).toBe("400");
+      const other = await createUser(orgB.admin, { email: "other@beta.test", name: "Другой", role: "dispatcher" });
+      const session = await login({ email: "other@beta.test", password: other.temporaryPassword });
+      expect(await guess(session.auth, session.session.token, "203.0.113.7")).toBe("400");
+    });
+
+    it("keeps its own counter: wrong guesses here do not lock the login, and failed logins do not lock this", async () => {
+      const { created, first, ctx } = await userWithSessions();
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS + 1; i++) await guess(ctx, first.session.token);
+      await expect(login({ email: "me@alpha.test", password: created.temporaryPassword })).resolves.toBeDefined();
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS; i++) {
+        await login({ email: "me@alpha.test", password: "wrong password 1" }).catch(() => undefined);
+      }
+      const row = await userRow(created.user.id);
+      expect(row.id).toBe(created.user.id);
+    });
+
+    it("starts afresh after a successful change", async () => {
+      const { created, first, ctx } = await userWithSessions();
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS - 1; i++) await guess(ctx, first.session.token);
+      await changeOwnPassword(
+        ctx,
+        { currentPassword: created.temporaryPassword, newPassword: "a brand new passphrase" },
+        first.session.token,
+      );
+      expect(await db.loginAttempt.count()).toBe(0);
+      const results: string[] = [];
+      for (let i = 0; i < LOGIN_MAX_ATTEMPTS; i++) results.push(await guess(ctx, first.session.token));
+      expect(results).toEqual(Array(LOGIN_MAX_ATTEMPTS).fill("400"));
+    });
+
+    it("is not counted for the demo (refused before anything is counted)", async () => {
+      const { first, ctx } = await userWithSessions();
+      vi.stubEnv("DEMO_MODE", "true");
+      await expect(
+        changeOwnPassword(ctx, { currentPassword: "x", newPassword: "a brand new passphrase" }, first.session.token),
+      ).rejects.toMatchObject({ code: "demo_restricted" });
+      expect(await db.loginAttempt.count()).toBe(0);
+    });
   });
 
   it("refuses a wrong current password, an unchanged one and a short one, and changes nothing", async () => {

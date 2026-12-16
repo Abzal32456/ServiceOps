@@ -406,9 +406,26 @@ function executionRefusal(current: { status: Row["status"]; assigneeId: string |
 }
 
 /**
+ * Inside a transaction: locks the work order row, then the caller's user row, and refuses (409 `assignee_inactive`)
+ * when the account has been switched off or is no longer a technician. The order of the locks (work order first,
+ * user second) is the one the deactivation uses, so the two cannot deadlock; the user row is read in a statement of
+ * its own, after the work order lock was granted, so a deactivation that committed while this call waited is seen.
+ * (A subquery inside the UPDATE would not do: it keeps the snapshot of the statement's start.)
+ */
+async function assertAssigneeAvailable(tx: Prisma.TransactionClient, ctx: AuthContext, workOrderId: string) {
+  await tx.$queryRaw`SELECT id FROM work_order WHERE id = ${workOrderId}::uuid AND organization_id = ${ctx.organizationId}::uuid FOR UPDATE`;
+  const [user] = await tx.$queryRaw<{ isActive: boolean; role: string }[]>`
+    SELECT is_active AS "isActive", role::text AS role FROM "user"
+    WHERE id = ${ctx.userId}::uuid AND organization_id = ${ctx.organizationId}::uuid FOR SHARE`;
+  if (!user || !user.isActive || user.role !== "technician") throw new ConflictError("assignee_inactive");
+}
+
+/**
  * The assigned technician starts work: assigned -> in_progress, with the start time. Only the technician the work
  * order is assigned to can do it (another technician, even of the same organization, gets a 404). The change is a
- * conditional update on status and assignee, so it cannot overwrite a concurrent cancellation or reassignment.
+ * conditional update on status and assignee, so it cannot overwrite a concurrent cancellation or reassignment. An
+ * account that was switched off meanwhile cannot start (409 `assignee_inactive`): the deactivation refuses a
+ * technician with started work, so whichever of the two reaches the work order first wins and the other gets a 409.
  */
 export async function startWorkOrder(ctx: AuthContext, id: string): Promise<WorkOrderView> {
   assertCan(ctx, "work_order:execute");
@@ -416,6 +433,7 @@ export async function startWorkOrder(ctx: AuthContext, id: string): Promise<Work
   assertTransition(existing.status, "in_progress");
 
   const row = await db.$transaction(async (tx) => {
+    await assertAssigneeAvailable(tx, ctx, existing.id);
     const { count } = await tx.workOrder.updateMany({
       where: { id: existing.id, organizationId: ctx.organizationId, status: "assigned", assigneeId: ctx.userId },
       data: { status: "in_progress", startedAt: new Date() },

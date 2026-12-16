@@ -21,6 +21,17 @@ export function loginKey(email: string, ip: string | null): string {
 }
 
 /**
+ * The key of an attempt to change one's own password: the user and the client address, hashed like the login key and
+ * namespaced, so that the two counters never share a row (typing the old password wrong must not lock the login, and
+ * the other way round).
+ */
+export function passwordChangeKey(userId: string, ip: string | null): string {
+  return createHash("sha256")
+    .update(`password-change\n${userId}\n${ip ?? "-"}`)
+    .digest("hex");
+}
+
+/**
  * Counts this attempt and refuses it if the key is over the limit, BEFORE the password is checked. Counting first, in one
  * atomic upsert, bounds the number of password checks per window even when many requests arrive at the same moment
  * (counting after the check would let a burst of parallel guesses all through). A fixed window: the clock starts at
@@ -47,7 +58,7 @@ export async function reserveLoginAttempt(key: string): Promise<void> {
     DELETE FROM login_attempt WHERE window_started_at < now() - make_interval(secs => ${PURGE_AFTER_SECONDS}::double precision)`;
 }
 
-/** A successful login starts the key afresh. */
+/** A successful login (or password change) starts the key afresh. */
 export async function clearLoginAttempts(key: string): Promise<void> {
   await db.loginAttempt.deleteMany({ where: { key } });
 }

@@ -358,7 +358,7 @@ export const ru = {
   },
   errors: {
     invalid_credentials: "Неверный email или пароль",
-    too_many_attempts: "Слишком много попыток входа. Подождите немного и попробуйте снова",
+    too_many_attempts: "Слишком много попыток. Подождите немного и попробуйте снова",
     email_taken: "Этот email уже зарегистрирован",
     invalid_email: "Некорректный email",
     password_too_short: "Пароль должен быть не короче 8 символов",
@@ -408,6 +408,7 @@ export const ru = {
     invalid_answer: "Некорректное значение",
     too_many_items: "Слишком много значений",
     invalid_status_transition: "Для заявки в таком статусе это действие недоступно",
+    assignee_inactive: "Учётная запись исполнителя отключена, начать работу нельзя",
     invalid_category: "Выберите тип оборудования",
     invalid_date: "Некорректная дата",
     date_in_future: "Дата не может быть в будущем",
