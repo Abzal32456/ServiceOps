@@ -1076,3 +1076,9 @@ The demo becomes a page that sells a pilot. Everything customer-facing below is 
 - The form has no CAPTCHA (a honeypot, a per-address limit and the cap instead); a determined script with many addresses can fill the 500 rows, and then the form answers 429 until the operator deletes some.
 - The pilot guide describes a separate Fly app and its cost but creates nothing; the cost figures come from Fly's pages on the check date (the per-GB volume rate came from a Fly blog post and is not on the pricing page).
 - Checked by eye at 375 px and 1280 px (landing, form with errors and success); `/privacy` by text and by the integration test only. No horizontal scroll at 375 px.
+
+### Numbers (landing page and pilot requests)
+
+- 47 files changed, +1990 / -21 lines against the commit before this stage (`1850392`, code, tests, docs and four pictures).
+- Tests: 734 in 57 files (`pnpm test`: 695 in 51 files, about 4 min here; `pnpm test:integration`: 39 in 6 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
+- Live image `main-fd85f8d`; smoke passed, a test request through the live form was stored, listed and deleted with the ops commands, and `demo:reset` was run afterwards.
