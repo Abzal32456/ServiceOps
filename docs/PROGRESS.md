@@ -1082,3 +1082,24 @@ The demo becomes a page that sells a pilot. Everything customer-facing below is 
 - 47 files changed, +1990 / -21 lines against the commit before this stage (`1850392`, code, tests, docs and four pictures).
 - Tests: 734 in 57 files (`pnpm test`: 695 in 51 files, about 4 min here; `pnpm test:integration`: 39 in 6 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
 - Live image `main-fd85f8d`; smoke passed, a test request through the live form was stored, listed and deleted with the ops commands, and `demo:reset` was run afterwards.
+
+## Funnel without third-party analytics (2026-12-16)
+
+Measures where visitors come from and what converts, with no cookie, no script from another origin and no stored identifier. All numbers are indicative; the channels and message texts are hypotheses (**verify via interviews**).
+
+- **`?src=<label>` on `/`**: letters, digits and hyphens, 1-20 characters (lower-cased); anything else, including a repeated parameter, is ignored (never an error). The label is passed to the form as a hidden field (not a cookie) and stored in `lead.src` (nullable). `leads:list` shows it.
+- **`landing_visit`** (day UTC, src, count; primary key day + src; global like `lead`, no `organization_id`, no foreign keys): the landing page adds one with a single atomic UPSERT when it is rendered for somebody who is not signed in. Nothing about the visitor is stored or sent anywhere.
+  Not counted: User-Agent containing `bot`, `crawler`, `spider`, `preview`, `facebookexternalhit`, `whatsapp`, `telegrambot` (`BOT_USER_AGENT_MARKERS`, a test checks the list and a dozen real strings) and prefetch requests (`Sec-Purpose`, `Purpose`, `X-Purpose`, `X-Moz`, `Next-Router-Prefetch`).
+  At most 50 labels per day (the rest are counted as `other`), so invented labels cannot grow the table; a counter failure is logged without data and never breaks the page (tested by renaming the table).
+- **`pnpm funnel`** (`prisma/funnel.ts`, read-only): visits, requests and conversion by day and label, then totals by label. Run inside the container (docs/operations.md, "Funnel").
+- **`/privacy`** now mentions the label and the anonymous counter. The isolation scan (`tests/leads-isolation.test.ts`) covers `landing_visit`; the landing page and `prisma/funnel.ts` are on its allowlist.
+- Docs: ADR 0009 addendum, operations.md, INTERVIEWS.md (labels `wa1`, `wa2`, `tg1`, `2gis1`, how to read the funnel), PILOT.md (links with labels), README.
+- Tests: label parsing (valid, hostile and repeated values), the bot and prefetch rules, the atomic counter under 25 simultaneous visits, the 50-label limit, the label stored with a request, funnel joins and formatting, the ops command (and that it changes nothing), and a real server: counting by label, bots, previews and prefetches not counted, `/privacy`, `/login`, pictures and a signed-in person not counted, no cookie set.
+
+### Assumptions and gaps
+
+- **A visit is a render of `/`, not a person:** a reload counts again, the owner's own visits count, a program that hides its User-Agent counts, and a client-side navigation back to `/` from `/privacy` counts as a new visit without the label. Reading rule: no conclusions from fewer than about 30 visits per label (INTERVIEWS.md).
+- **A real router prefetch is only recognised on its RSC request** (Next shows `Next-Router-Prefetch` to the page only then); checked on a real server with the headers the router sends. A browser's own speculative prefetch is recognised by `Sec-Purpose`.
+- Days are UTC, not Almaty time: a request at 01:00 local belongs to the previous day.
+- Leads are matched to visits by label and day only; there is no way to follow one person (on purpose).
+- There is no unlabelled-vs-labelled warning and no chart: a table of text from a command is the whole interface.

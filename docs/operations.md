@@ -144,6 +144,21 @@ The output contains personal data (name, company, phone, comment): do not paste 
 At most 500 requests are kept: when the table is full the form answers 429 `leads_full` and writes nothing, so a full table means "delete the old ones", not "the form is broken".
 Limits of the form: 3 requests per client address per hour, a honeypot field, an Origin check; no cookies, no analytics.
 
+## Funnel: visits, requests, conversion
+
+The landing page counts its visits anonymously and the requests carry the label of the link they came through (`/?src=wa1`; letters, digits and hyphens, at most 20 characters; anything else is ignored).
+`pnpm funnel` prints, per day (UTC) and label, the visits, the requests and the conversion (requests / visits), then the totals per label. It only reads (two SELECTs) and takes no parameters:
+
+```powershell
+& $fly machine exec <machine-id> -a <app> --timeout 120 "ops-script prisma/funnel.ts"
+# anywhere else, in the checkout or the container with DATABASE_URL set:  pnpm funnel
+```
+
+What is counted, exactly: one count per render of `/` for somebody who is not signed in, added to the row (day, label) of table `landing_visit` by one atomic UPSERT. Nothing else is stored: no address, no user agent, no cookie, no identifier; nothing leaves the server.
+**Not counted:** a User-Agent containing `bot`, `crawler`, `spider`, `preview`, `facebookexternalhit`, `whatsapp` or `telegrambot` (the list is `BOT_USER_AGENT_MARKERS` in `src/modules/leads/visits.ts`, covered by a test), and prefetch requests (`Sec-Purpose`, `Purpose`, `X-Purpose`, `X-Moz` or `Next-Router-Prefetch` saying so).
+A day holds at most 50 different labels: the rest are counted under `other`, so invented labels cannot grow the table. A failing counter never breaks the page. The numbers are **indicative**: a reload counts again, your own visits count too, and a script that does not announce itself is counted.
+A request made without a label (the visitor opened `/privacy` and came back, or came without a link) counts under `(none)`.
+
 ## Updating the application
 
 1. Take a backup. 2. `fly deploy` (the release command applies the migrations first; a failing migration stops the release and the

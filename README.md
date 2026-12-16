@@ -99,7 +99,7 @@ query by its organization. More in "Architecture in one minute" below.
 - **Photos** taken with the phone camera, compressed in the browser, stored behind an authorized route (never as static files).
 - **Customer report** at `/r/<token>`: an immutable snapshot taken at completion, with versions and revocation of the link.
 - **Landing page and pilot requests** (`/`, `/privacy`): problem, what works, screenshots, the pilot terms and a request form. Requests go to a global `lead` table that no tenant code can read
-  and are listed and deleted only by operator commands ([ADR 0009](docs/decisions/0009-pilot-requests-lead-table.md)); no cookies, no analytics. Only these two pages are indexed.
+  and are listed and deleted only by operator commands; visits are counted anonymously per day and link label (no cookies, no identifiers) and read with `pnpm funnel` ([ADR 0009](docs/decisions/0009-pilot-requests-lead-table.md)); no cookies and no third-party analytics. Only these two pages are indexed.
   How leads and answers to outreach become interviews and hypotheses: [docs/INTERVIEWS.md](docs/INTERVIEWS.md); how a pilot is run: [docs/PILOT.md](docs/PILOT.md).
 - **Audit log** for work orders, assignments and assets (actor, organization, entity, action, before, after) written in the same transaction as the change.
 - **Operations:** closed sign-up in production, login throttling, a per-organization photo quota, security headers with a nonce-based CSP,
@@ -174,6 +174,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `pnpm db:seed:demo`                                | Same users, plus the demo world, for a public demo; needs `--i-understand-this-creates-demo-accounts` and `SEED_PASSWORD`        |
 | `pnpm demo:reset`                                  | Deletes the demo organizations (rows and photos) and builds them again with the whole demo world; needs `--i-understand-this-deletes-demo-data` and `SEED_PASSWORD`; touches nothing that is not pure demo data |
 | `pnpm bootstrap:admin`                             | First organization and administrator (`BOOTSTRAP_ORGANIZATION`, `BOOTSTRAP_ADMIN_EMAIL`; password generated or from a variable) |
+| `pnpm funnel`                                      | Visits of the landing page, requests and conversion per day and link label (`/?src=wa1`); read-only, run inside the deployment ([docs/operations.md](docs/operations.md)) |
 | `pnpm leads:list` / `pnpm leads:delete <id>`       | Pilot requests from the landing form: list (older than 12 months are marked) / delete one by id; run inside the deployment ([docs/operations.md](docs/operations.md)) |
 | `pnpm admin:reset-password`                        | Recovery: new temporary password for one active user (`RESET_EMAIL`, `RESET_ORGANIZATION`), printed once; refuses the demo |
 

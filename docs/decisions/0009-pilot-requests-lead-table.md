@@ -50,6 +50,16 @@ rows and `leads:delete <id>` removes one. Nothing deletes by itself: a job sched
 Only `/` and `/privacy` may be indexed (`robots.txt`, a sitemap with these two). Every other page gets `X-Robots-Tag: noindex, nofollow` from the proxy, the API from `next.config.ts`,
 the public report already had it. A real-server test checks the header on ten routes.
 
+## Addendum: measuring the funnel without third-party analytics
+
+Where do visitors come from, and does a message convert? Two small additions answer it without a cookie, a script from another origin or a stored identifier:
+
+- **`lead.src`** (nullable): the label of the link (`/?src=wa1`; letters, digits and hyphens, at most 20, lower-cased; anything else is ignored, never an error). It lives only in a hidden field of the form on the page the visitor came to, not in a cookie, so it is lost when the visitor navigates away and back.
+- **`landing_visit`** (day, src, count; primary key day + src): a global table like `lead`, no `organization_id`, no foreign keys, no column that could hold a visitor. The landing page adds one to today's (UTC) row of its label with a single atomic UPSERT when it is rendered for somebody who is not signed in. Not counted: a User-Agent with `bot`, `crawler`, `spider`, `preview`, `facebookexternalhit`, `whatsapp` or `telegrambot`, and prefetch requests. A day holds at most 50 labels (the rest go to `other`), so a flood of invented labels cannot grow the table; a counter failure is logged without data and never breaks the page.
+- **Reading:** `pnpm funnel` (read-only, an ops command like the lead ones). The tenant-isolation scan (`tests/leads-isolation.test.ts`) covers `landing_visit` and `landingVisit` too.
+
+The counts are indicative, not exact: a reload counts again, the owner's own visits count, and a program that hides its User-Agent is counted. That is acceptable for comparing two message texts after dozens of visits and wrong for anything else.
+
 ## Consequences
 
 - The `lead` table is the one table without `organization_id` besides `login_attempt`; a new such table needs its own ADR.
