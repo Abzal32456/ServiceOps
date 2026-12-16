@@ -1103,3 +1103,8 @@ Measures where visitors come from and what converts, with no cookie, no script f
 - Days are UTC, not Almaty time: a request at 01:00 local belongs to the previous day.
 - Leads are matched to visits by label and day only; there is no way to follow one person (on purpose).
 - There is no unlabelled-vs-labelled warning and no chart: a table of text from a command is the whole interface.
+
+### Numbers (funnel)
+
+- 27 files changed, +743 / -15 lines against the commit before this stage (`dc08508`, code, tests and docs; this numbers note itself not counted).
+- Tests: 756 in 58 files (`pnpm test`: 712 in 52 files; `pnpm test:integration`: 44 in 6 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
