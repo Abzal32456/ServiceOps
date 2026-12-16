@@ -150,6 +150,35 @@ export function clientIpHeader(source: Record<string, string | undefined> = proc
   return value && /^[a-z0-9-]{1,64}$/.test(value) ? value : "x-forwarded-for";
 }
 
+/** The contacts shown on the public landing page; every one is optional and appears only when its variable is valid. */
+export type LandingContacts = {
+  /** Digits only, with the country code, as wa.me wants them. */
+  whatsapp: string | null;
+  /** The text to show, e.g. "+7 701 000 00 00". */
+  whatsappLabel: string | null;
+  /** The username without "@". */
+  telegram: string | null;
+  email: string | null;
+};
+
+/**
+ * LANDING_WHATSAPP (a phone number, "+7..."), LANDING_TELEGRAM (a username, with or without "@") and LANDING_EMAIL. Each is
+ * checked on its own and ignored when empty or malformed: a typo must not put a broken link on the public page.
+ */
+export function getLandingContacts(source: Record<string, string | undefined> = process.env): LandingContacts {
+  const phone = source["LANDING_WHATSAPP"]?.trim() ?? "";
+  const digits = phone.replace(/\D/g, "");
+  const validPhone = /^\+?[\d\s().-]+$/.test(phone) && digits.length >= 10 && digits.length <= 15;
+  const telegram = (source["LANDING_TELEGRAM"]?.trim() ?? "").replace(/^@/, "");
+  const email = source["LANDING_EMAIL"]?.trim() ?? "";
+  return {
+    whatsapp: validPhone ? digits : null,
+    whatsappLabel: validPhone ? phone : null,
+    telegram: /^[A-Za-z0-9_]{5,32}$/.test(telegram) ? telegram : null,
+    email: /^[^\s@<>"']{1,64}@[^\s@<>"']{1,255}\.[^\s@<>"']{2,}$/.test(email) ? email : null,
+  };
+}
+
 let cached: Env | undefined;
 
 /** The validated settings of the running process. */

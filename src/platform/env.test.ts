@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientIpHeader, getDemoLogin, isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
+import { clientIpHeader, getDemoLogin, getLandingContacts, isProxyTrusted, isSignupEnabled, parseEnv } from "./env";
 
 const parse = (APP_URL: string | undefined, NODE_ENV?: string) => parseEnv({ APP_URL, NODE_ENV });
 
@@ -112,5 +112,48 @@ describe("DEMO_MODE", () => {
     expect(() => parseEnv({ ...base, DEMO_MODE: "true", DEMO_PASSWORD: "short" })).toThrow(/DEMO_PASSWORD/);
     expect(() => parseEnv({ ...base, DEMO_MODE: "maybe", DEMO_PASSWORD: PASSWORD })).toThrow(/DEMO_MODE/);
     expect(parseEnv({ ...base, DEMO_MODE: "true", DEMO_PASSWORD: PASSWORD }).DEMO_MODE).toBe(true);
+  });
+});
+
+describe("getLandingContacts", () => {
+  it("shows nothing when the variables are missing or empty", () => {
+    expect(getLandingContacts({})).toEqual({ whatsapp: null, whatsappLabel: null, telegram: null, email: null });
+    expect(getLandingContacts({ LANDING_WHATSAPP: "  ", LANDING_TELEGRAM: "", LANDING_EMAIL: " " })).toEqual({
+      whatsapp: null,
+      whatsappLabel: null,
+      telegram: null,
+      email: null,
+    });
+  });
+
+  it("turns a phone into digits for wa.me, a username into a bare name and keeps a valid email", () => {
+    expect(
+      getLandingContacts({
+        LANDING_WHATSAPP: "+7 700 000-00-00",
+        LANDING_TELEGRAM: "@example_user",
+        LANDING_EMAIL: "hello@example.test",
+      }),
+    ).toEqual({
+      whatsapp: "77000000000",
+      whatsappLabel: "+7 700 000-00-00",
+      telegram: "example_user",
+      email: "hello@example.test",
+    });
+  });
+
+  it("ignores a malformed value on its own, without affecting the others", () => {
+    const result = getLandingContacts({
+      LANDING_WHATSAPP: "call me",
+      LANDING_TELEGRAM: "no spaces allowed",
+      LANDING_EMAIL: "not-an-email",
+    });
+    expect(result).toEqual({ whatsapp: null, whatsappLabel: null, telegram: null, email: null });
+    expect(getLandingContacts({ LANDING_WHATSAPP: "+7 700 000 00", LANDING_EMAIL: "a@b.test" })).toMatchObject({
+      whatsapp: null,
+      email: "a@b.test",
+    });
+    // Something that could break out of an attribute is never a valid value.
+    expect(getLandingContacts({ LANDING_EMAIL: 'a"b@example.test' }).email).toBeNull();
+    expect(getLandingContacts({ LANDING_TELEGRAM: 'user"><script>' }).telegram).toBeNull();
   });
 });

@@ -58,6 +58,8 @@ RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app \
 # The server: Next's traced standalone output (server.js and only the node_modules it really loads).
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# The landing page's pictures (public/landing); the standalone output does not include this folder by itself.
+COPY --from=build /app/public ./public
 # The ops tree: its own node_modules plus the code the scripts run (the same source, the generated Prisma client).
 COPY --from=ops /app/node_modules /opt/ops/node_modules
 COPY --from=ops /app/package.json /opt/ops/package.json

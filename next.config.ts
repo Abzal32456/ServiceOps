@@ -31,6 +31,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The proxy (src/proxy.ts) marks every page except "/" and "/privacy" noindex; it does not run for the API.
+        source: "/api/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
         // The public report: the link is a bearer secret, so it must not be indexed, cached, or leaked
         // through the Referer header to anything the page links to.
         source: "/r/:path*",
