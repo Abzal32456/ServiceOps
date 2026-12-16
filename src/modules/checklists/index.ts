@@ -1,4 +1,12 @@
 export {
+  listTemplates,
+  getTemplate,
+  createTemplate,
+  updateTemplate,
+  archiveTemplate,
+  restoreTemplate,
+} from "./templates";
+export {
   listChecklistTemplates,
   attachChecklist,
   setWorkOrderChecklist,
@@ -9,6 +17,7 @@ export {
 } from "./service";
 export {
   checklistTemplateInput,
+  checklistTemplateEditInput,
   checklistItems,
   CHECKLIST_ITEM_TYPES,
   MAX_CHECKLIST_ITEMS,
@@ -19,6 +28,9 @@ export {
   type ChecklistAnswerValue,
   type ChecklistReportSection,
   type ChecklistTemplateInput,
+  type ChecklistTemplateEditInput,
+  type ChecklistTemplateDetail,
+  type ChecklistTemplateRow,
   type ChecklistTemplateView,
   type ChecklistView,
 } from "./schema";
