@@ -961,8 +961,10 @@ part of this: it is postponed until the customer interviews (the plan table says
 ### Numbers
 
 - Tests: 593 in 44 files (`pnpm test`: 570 in 2 min 27 s here; `pnpm test:integration`: 23 in about 40 s). Typecheck, lint and `next build` clean.
-- Checked at 375 px (login, technician list and checklist, work order list and card, 404) and at 800 px (dashboard, list, card, report, asset page) in the browser pane. **Not** checked at a real
-  1280 px: the pane's screenshots are limited to 800 px, so wide-screen layout was read from the code (one `max-w-3xl` column), not seen.
+- Checked at 375 px (login, technician list and checklist, work order list and card, 404) and at 800 px (dashboard, list, card, report, asset page) in the browser pane. Later checked at 1280 px
+  too (the pane can emulate that width; its screenshots are scaled down to 800 px wide, but the layout is the 1280 one): login, dashboard, work order list, card and the customer report.
+  One real problem was found and fixed: the header and the menu hugged the left edge while the content sat in a centred `max-w-3xl` column; they now share the column.
+  The demo organization name reads "Север Климат" on the dashboard, the list, the card and the report.
 
 ### Assumptions and gaps (slice 12)
 
