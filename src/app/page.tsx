@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LandingPage } from "@/components/landing/landing-page";
+import { countLandingVisit, parseSrc } from "@/modules/leads";
 import { landing } from "@/i18n/landing";
 import { getLandingContacts } from "@/platform/env";
 import { getAuthContext } from "@/platform/session-cookie";
@@ -28,8 +30,12 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function HomePage() {
-  // Somebody who is signed in goes straight to their own start page, as before.
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ src?: string | string[] }> }) {
+  // Somebody who is signed in goes straight to their own start page, as before; that is not a visit to the landing page.
   if (await getAuthContext()) redirect("/dashboard");
-  return <LandingPage contacts={getLandingContacts()} />;
+  // ?src=<label> says which link the visitor came through (wa1, tg1, ...). The visit is counted anonymously (ADR 0009): a number
+  // per day and label, no address, no user agent, no cookie; bots, link previews and prefetches are not counted.
+  const { src } = await searchParams;
+  await countLandingVisit(await headers(), src);
+  return <LandingPage contacts={getLandingContacts()} src={parseSrc(src)} />;
 }

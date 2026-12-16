@@ -49,7 +49,7 @@ export function ContactLinks({ contacts, className }: { contacts: LandingContact
 }
 
 /** The public landing page: a problem, what works, how it looks, the pilot, contacts and the request form. */
-export function LandingPage({ contacts }: { contacts: LandingContacts }) {
+export function LandingPage({ contacts, src = null }: { contacts: LandingContacts; src?: string | null }) {
   const hasContacts = Boolean(contacts.whatsapp || contacts.telegram || contacts.email);
   return (
     <div className="min-h-dvh">
@@ -173,7 +173,7 @@ export function LandingPage({ contacts }: { contacts: LandingContacts }) {
               </div>
             ) : null}
           </div>
-          <LeadForm />
+          <LeadForm src={src} />
         </section>
       </main>
 

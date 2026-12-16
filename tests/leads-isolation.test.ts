@@ -9,6 +9,8 @@ const ALLOWED = new Set([
   "src/app/api/leads/route.ts",
   "prisma/leads-list.ts",
   "prisma/leads-delete.ts",
+  "prisma/funnel.ts",
+  "src/app/page.tsx",
   "tests/ops-scripts.integration.test.ts",
   "tests/helpers.ts",
   "tests/landing.integration.test.ts",
@@ -32,7 +34,12 @@ describe("lead table isolation", () => {
         if (rel.startsWith("src/modules/leads/") || ALLOWED.has(rel) || rel === "tests/leads-isolation.test.ts")
           continue;
         const source = readFileSync(file, "utf8");
-        if (/modules\/leads|\.lead\.|\bdb\.lead\b|\btx\.lead\b|FROM\s+"?lead"?\b/i.test(source)) offenders.push(rel);
+        if (
+          /modules\/leads|\.lead\.|\bdb\.lead\b|\btx\.lead\b|\blandingVisit\b|FROM\s+"?(lead|landing_visit)"?\b/i.test(
+            source,
+          )
+        )
+          offenders.push(rel);
       }
     }
     expect(offenders).toEqual([]);

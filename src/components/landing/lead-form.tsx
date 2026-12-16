@@ -17,7 +17,7 @@ const RANGES = ["1-5", "6-20", "21-50", "50+"] as const;
  * The pilot request form. Sends JSON to /api/leads (no cookies, no session). `website` is the honeypot: a field that is
  * moved off screen and hidden from assistive technology, so a person never fills it and a script usually does.
  */
-export function LeadForm() {
+export function LeadForm({ src = null }: { src?: string | null }) {
   const [error, setError] = useState<ApiError | null>(null);
   const [pending, setPending] = useState(false);
   const [done, setDone] = useState(false);
@@ -36,6 +36,7 @@ export function LeadForm() {
       comment: String(form.get("comment") ?? ""),
       consent: form.get("consent") === "on",
       website: String(form.get("website") ?? ""),
+      src: String(form.get("src") ?? ""),
     });
     setPending(false);
     if (result.ok) setDone(true);
@@ -120,6 +121,8 @@ export function LeadForm() {
           <p className="text-muted-foreground text-sm">{t.commentHint}</p>
         )}
       </div>
+      {/* The label of the link the visitor came through: a field of the form, not a cookie. */}
+      {src ? <input type="hidden" name="src" value={src} /> : null}
       {/* The honeypot: off screen, out of the tab order and hidden from screen readers. */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>

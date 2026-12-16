@@ -24,7 +24,9 @@ try {
     const expired = lead.createdAt < limit ? `  [older than ${LEAD_RETENTION_MONTHS} months: delete]` : "";
     console.log("");
     console.log(`${lead.id}  ${lead.createdAt.toISOString()}${expired}`);
-    console.log(`  ${lead.name}, ${lead.company}, ${lead.phone}, technicians: ${lead.technicians}`);
+    console.log(
+      `  ${lead.name}, ${lead.company}, ${lead.phone}, technicians: ${lead.technicians}${lead.src ? `, src: ${lead.src}` : ""}`,
+    );
     if (lead.comment) console.log(`  ${lead.comment.replace(/\s+/g, " ")}`);
   }
 } catch (error) {

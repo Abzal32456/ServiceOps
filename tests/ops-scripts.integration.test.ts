@@ -183,6 +183,7 @@ describe("leads:list and leads:delete", () => {
         phone: "+7 700 000 00 01",
         technicians: "1-5",
         comment: "строка\nвторая",
+        src: "wa1",
       },
     });
     const old = await db.lead.create({
@@ -200,6 +201,7 @@ describe("leads:list and leads:delete", () => {
     expect(listed.out).toMatch(/Requests: 2/);
     expect(listed.out).toContain("Первый Заявитель");
     expect(listed.out).toContain("строка вторая");
+    expect(listed.out).toContain("src: wa1");
     const lines = listed.out.split(/\r?\n/);
     expect(lines.find((l) => l.includes(old.id))).toMatch(/older than 12 months/);
     expect(lines.find((l) => l.includes(a.id))).not.toMatch(/older than/);
@@ -217,5 +219,34 @@ describe("leads:list and leads:delete", () => {
     const deleted = await script("prisma/leads-delete.ts", {}, [old.id]);
     expect(deleted.code, deleted.out).toBe(0);
     expect((await db.lead.findMany()).map((l) => l.id)).toEqual([a.id]);
+  }, 120_000);
+});
+
+describe("funnel", () => {
+  it("prints visits, requests and conversion per day and label, and changes nothing", async () => {
+    await db.landingVisit.createMany({
+      data: [
+        { day: new Date("2027-01-10"), src: "wa1", count: 40 },
+        { day: new Date("2027-01-10"), src: "", count: 10 },
+      ],
+    });
+    await db.lead.create({
+      data: {
+        name: "Заявитель",
+        company: "Компания",
+        phone: "+7 700 000 00 03",
+        technicians: "1-5",
+        src: "wa1",
+        createdAt: new Date("2027-01-10T08:00:00Z"),
+      },
+    });
+    const before = [await db.lead.count(), await db.landingVisit.count()];
+
+    const result = await script("prisma/funnel.ts", {});
+    expect(result.code, result.out).toBe(0);
+    expect(result.out).toMatch(/2027-01-10\s+wa1\s+40\s+1\s+2\.5%/);
+    expect(result.out).toMatch(/2027-01-10\s+\(none\)\s+10\s+0\s+0\.0%/);
+    expect(result.out).toMatch(/total\s+50\s+1\s+2\.0%/);
+    expect([await db.lead.count(), await db.landingVisit.count()]).toEqual(before);
   }, 120_000);
 });

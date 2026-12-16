@@ -359,8 +359,21 @@ model Lead {
   /// One of the ranges of the form: "1-5", "6-20", "21-50", "50+".
   technicians String
   comment     String?
+  /// The label of the link the visitor came through (?src=wa1): letters, digits and hyphens, at most 20; null when there was none.
+  src         String?
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([createdAt])
   @@map("lead")
+}
+
+/// Anonymous visit counter of the landing page: one row per day and label, a number and nothing else (no address, no user agent,
+/// no cookie). Global like lead, owned by the platform operator, no organization_id (ADR 0009). src is "" when there was no label.
+model LandingVisit {
+  day   DateTime @db.Date
+  src   String
+  count Int
+
+  @@id([day, src])
+  @@map("landing_visit")
 }

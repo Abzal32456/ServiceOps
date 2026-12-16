@@ -73,4 +73,11 @@ describe("the landing page", () => {
     expect(html).not.toContain("Войти как диспетчер");
     expect(html).not.toContain("DEMO_PASSWORD");
   });
+
+  it("puts the link label into the form as a field, not into a cookie, and nothing when there is none", () => {
+    const withLabel = renderToStaticMarkup(<LandingPage contacts={none} src="wa1" />);
+    expect(withLabel).toMatch(/<input type="hidden" name="src" value="wa1"/);
+    const without = renderToStaticMarkup(<LandingPage contacts={none} />);
+    expect(without).not.toContain('name="src"');
+  });
 });

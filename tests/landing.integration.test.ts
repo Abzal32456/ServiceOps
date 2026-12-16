@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/platform/db";
+import { createOrg } from "./helpers";
 import { type DevServer, startDevServer } from "./dev-server";
 
 // A real server (demo mode OFF, all three contacts set): the public landing page, the privacy text, the pilot form
@@ -165,5 +166,90 @@ describe("POST /api/leads over HTTP", () => {
     expect(blocked.status).toBe(429);
     expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
     expect(await db.lead.count()).toBe(3);
+  });
+});
+
+const PERSON = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36";
+const visits = async () => (await db.landingVisit.findMany({ orderBy: { src: "asc" } })).map((r) => [r.src, r.count]);
+const open = (path: string, headers: Record<string, string> = { "user-agent": PERSON }) =>
+  fetch(`${server.base}${path}`, { headers, redirect: "manual" });
+
+describe("the anonymous visit counter over HTTP", () => {
+  it("counts visits of the landing page by label, with no cookie and no other trace", async () => {
+    for (const path of [
+      "/?src=wa1",
+      "/?src=WA1",
+      "/?src=tg1",
+      "/",
+      "/?src=bad_label!",
+      "/?src=a&src=b",
+      `/?src=${"x".repeat(21)}`,
+    ]) {
+      const response = await open(path);
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get("set-cookie"), path).toBeNull();
+      await response.text();
+    }
+    expect(await visits()).toEqual([
+      ["", 4],
+      ["tg1", 1],
+      ["wa1", 2],
+    ]);
+    // Nothing but a day, a label and a number is stored.
+    const rows = await db.landingVisit.findMany();
+    expect(Object.keys(rows[0]!).sort()).toEqual(["count", "day", "src"]);
+  });
+
+  it("does not count bots, link previews and prefetch requests", async () => {
+    const skipped: Record<string, string>[] = [
+      { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+      { "user-agent": "facebookexternalhit/1.1" },
+      { "user-agent": "WhatsApp/2.23.20.0 A" },
+      { "user-agent": "TelegramBot (like TwitterBot)" },
+      { "user-agent": "SomeLinkPreview/1.0" },
+      { "user-agent": PERSON, "sec-purpose": "prefetch" },
+      { "user-agent": PERSON, purpose: "prefetch" },
+      // The router's own prefetch of a link to "/" (Next shows this header to the page only on its RSC requests).
+      { "user-agent": PERSON, rsc: "1", "next-router-prefetch": "1" },
+    ];
+    for (const headers of skipped) {
+      // Redirects are followed (an RSC request is sent on to a URL with the router's own parameter) with the same headers.
+      await (await fetch(`${server.base}/?src=wa1`, { headers })).text();
+    }
+    expect(await visits()).toEqual([]);
+    await (await open("/?src=wa1")).text();
+    expect(await visits()).toEqual([["wa1", 1]]);
+  });
+
+  it("counts only the landing page: not /privacy, /login, the pictures, nor a signed-in person who is sent on", async () => {
+    for (const path of ["/privacy", "/login", "/landing/og.jpg", "/robots.txt", "/sitemap.xml", "/api/health"]) {
+      await (await open(path)).text();
+    }
+    const org = await createOrg("Counter");
+    const login = await fetch(`${server.base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: server.base },
+      body: JSON.stringify({ email: org.email, password: org.password }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = (login.headers.getSetCookie() ?? []).map((c) => c.split(";")[0]).join("; ");
+    const home = await open("/?src=wa1", { "user-agent": PERSON, cookie });
+    expect(home.status).toBeGreaterThanOrEqual(300);
+    expect(home.headers.get("location")).toContain("/dashboard");
+    expect(await visits()).toEqual([]);
+  });
+
+  it("stores the label with a request, and drops an invalid one without rejecting the request", async () => {
+    const post = (body: Record<string, unknown>) =>
+      fetch(`${server.base}/api/leads`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: server.base },
+        body: JSON.stringify({ ...lead(), ...body }),
+      });
+    const good = await post({ src: "wa1" });
+    expect(good.status).toBe(201);
+    expect(good.headers.get("set-cookie")).toBeNull();
+    expect((await post({ src: "wa 1<>" })).status).toBe(201);
+    expect((await db.lead.findMany({ orderBy: { createdAt: "asc" } })).map((l) => l.src)).toEqual(["wa1", null]);
   });
 });

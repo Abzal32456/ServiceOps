@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { optionalText, requiredText, text } from "@/platform/zod";
+import { parseSrc } from "./visits";
 
 /** The ranges the form offers for "how many technicians": a hypothesis about how companies size themselves. */
 export const TECHNICIAN_RANGES = ["1-5", "6-20", "21-50", "50+"] as const;
@@ -30,6 +31,11 @@ export const leadCreateInput = z.object({
   comment: optionalText(1000),
   consent: z.literal(true, { error: "consent_required" }),
   website: text().max(200).optional(),
+  // The label of the link the visitor came through; a missing or malformed one is simply dropped, it never rejects the request.
+  src: z
+    .unknown()
+    .optional()
+    .transform((value) => parseSrc(value)),
 });
 export type LeadCreateInput = z.input<typeof leadCreateInput>;
 
@@ -41,5 +47,6 @@ export type LeadRow = {
   phone: string;
   technicians: string;
   comment: string | null;
+  src: string | null;
   createdAt: Date;
 };

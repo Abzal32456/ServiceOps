@@ -159,7 +159,7 @@ describe("the lead table is not tenant data", () => {
     const columns = await db.$queryRaw<{ column_name: string }[]>`
       SELECT column_name FROM information_schema.columns WHERE table_name = 'lead'`;
     expect(columns.map((c) => c.column_name).sort()).toEqual(
-      ["comment", "company", "created_at", "id", "name", "phone", "technicians"].sort(),
+      ["comment", "company", "created_at", "id", "name", "phone", "src", "technicians"].sort(),
     );
     const [row] = await db.$queryRaw<{ count: number }[]>`
       SELECT count(*)::int AS count FROM information_schema.table_constraints
