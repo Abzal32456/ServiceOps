@@ -974,3 +974,51 @@ part of this: it is postponed until the customer interviews (the plan table says
 - A reset removes what visitors created; no per-visitor data separation exists.
 - Not tested: a screen reader (labels and roles were added and read from the accessibility tree only), and the 500 page in a browser (covered by a component test, not by forcing a failure).
 
+
+## Admin tools (2026-12-16): users, template editor, demo restrictions, backups, release retry
+
+Not hypotheses: a real company cannot use the product without them. PDF, offline, SLA and inventory were **not** touched.
+
+### Delivered
+
+- **Users (admin only)**, `src/modules/users` + `/users`, `/users/new`, `/users/[id]`, `/account`. List, create (email, name, role) with a generated temporary password
+  shown **once** (not logged, not audited, `Cache-Control: no-store`), deactivate, reactivate, change role, reset password (new temporary password, all sessions revoked), change your own
+  password (needs the current one; other sessions revoked). `must_change_password` for new and reset users: until they choose their own password `requireAuthApi` answers 403
+  `password_change_required` and `requireAuthPage` redirects to `/account`. Limit of 50 active users (constant). Rules: not yourself, not the last active admin (also for a role change),
+  a technician with a work order **in progress** cannot be deactivated (409 with the numbers), with only `assigned` ones can: the work order list and card show «исполнитель неактивен»
+  and the list has a filter (`/work-orders?assignee=inactive`) to reassign. Audit: create, deactivate, reactivate, role change, password reset, password change (no passwords or hashes).
+- **Checklist template editor** (admin and dispatcher), `src/modules/checklists/templates.ts` + `/templates`: create, edit, archive, restore; items check/number/text, required, unit
+  (numbers only), reorder, delete, `min_photos`; at most 50 items, validated by the existing item schema; names unique per organization (archived ones count). Editing never touches the copies
+  in existing work orders (tested through `getChecklist`); an archived template cannot be chosen for a new work order. Audit entity `checklist_template`: create, update, archive, restore.
+- **Demo restrictions**: in `DEMO_MODE` and for demo organizations (`organization.is_demo`) password change, reset, role change, deactivation, reactivation and creation return 403
+  `demo_restricted`, and the UI shows a note instead of the controls; a test per operation in both modes. The template editor stays open; `demo:reset` recreates the templates.
+- **Backups** (docs/operations.md, "What Fly keeps", checked 2026-12-16 against Fly's documentation and the project's own `flyctl` output): Managed Postgres on the Developer plan
+  keeps one full backup a day for one day and has no point-in-time restore; volumes keep a daily snapshot for 5 days (1-60). The `uploads` volume had no snapshot yet: its retention was raised
+  to 30 days and one snapshot requested by hand. The database side stays **debt** (see below).
+- **Release command** retries `prisma migrate deploy` when the database is unreachable (P1001/P1002), 5 attempts with pauses of 5/10/20/40 s; any other failure stops at once (ADR 0007, 4 tests).
+- ADR 0007 (retry), ADR 0008 (user administration and demo restrictions); README, WALKTHROUGH (section 15), operations.md and INTERVIEWS.md (Г-12 updated, Г-21..Г-24 added) updated.
+
+### Assumptions to verify via interviews
+
+- Who writes checklists (admin or dispatcher, not technician) and whether three item types are enough (Г-12, Г-21): **verify via interviews**.
+- Who creates employees, how passwords reach them (a temporary password handed over in person or by messenger), the 50-user ceiling (Г-22): **verify via interviews**.
+- Deactivation rules and what happens to an ex-technician's work (Г-23), role changes in place (Г-24): **verify via interviews**.
+- Decisions made here without a customer: the limit counts active users; an admin cannot reset their own password; an admin may demote themselves if another active admin exists;
+  reactivation is also blocked in the demo.
+
+### Gaps and technical debt (added)
+
+- **No recovery for a lone admin who loses their password** (no e-mail, `bootstrap:admin` refuses once users exist). Keep two admins.
+- **No throttle on current-password guesses** in `changeOwnPassword` (login has one).
+- **Race:** `startWorkOrder` does not check the assignee's activity, so a start racing with a deactivation can get through; the deactivation check locks the technician's work orders first, which narrows it.
+- **Database backups on the Developer plan:** at most the newest daily backup, no point-in-time restore; nothing runs `scripts/backup.sh` on a schedule for the Fly demo. No restore rehearsed on Fly itself.
+  A real customer needs a higher plan or a scheduled off-site dump.
+- `is_demo` is not backfilled for organizations that existed before this stage; the live demo is covered by `DEMO_MODE` and `demo:reset` recreates the organizations with the flag.
+- The retry in the release command is tested against a stand-in for Prisma and the error text Fly showed; the real transient failure is not reproducible on demand.
+- Template edits by two people at the same moment: the last one wins (the second waits for the lock; both are audited), there is no "someone else changed this" warning.
+- Checked by eye at 375 px (create user + temporary password, forced change page, template editor with validation errors, template list) and 1280 px (user list); not every new page at both widths.
+
+### Numbers
+
+- 66 files changed, +3396 / -75 lines against the commit before this stage (`6f3bcdd`, code, tests and docs).
+- Tests: 679 in 50 files (`pnpm test`: 655 in 46 files, about 3.5 min here; `pnpm test:integration`: 24 in 4 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
