@@ -87,10 +87,14 @@ query by its organization. More in "Architecture in one minute" below.
 ## Features (Phase 1)
 
 - **Organizations and users** with three roles: admin, dispatcher, technician (static role-to-permission map, checked in the services).
+- **User administration** for admins: create users (a temporary password is shown once and must be replaced at the first sign-in), deactivate and
+  reactivate, change roles, reset passwords, change your own password; the last admin and yourself are protected, at most 50 active users
+  ([ADR 0008](docs/decisions/0008-user-administration-and-demo-restrictions.md)). Refused in the demo.
 - **Customers, locations and assets**, with search, pagination and archiving (nothing is deleted); a QR link per asset.
 - **Work orders** with numbering (`WO-0001`), priority, a state machine (`new → assigned → in_progress → completed`, cancellable until completed),
   assignment, and "My work orders" for technicians.
-- **Checklists** from templates (two seeded: planned maintenance, diagnostics); a snapshot is attached to each work order, answers autosave,
+- **Checklists** from templates (two seeded: planned maintenance, diagnostics) that admins and dispatchers can create, edit, archive and restore
+  in a template editor (check, number with a unit, text; required; reorder; up to 50 items); a snapshot is attached to each work order, answers autosave,
   required items and a minimum number of photos must be done before completion.
 - **Photos** taken with the phone camera, compressed in the browser, stored behind an authorized route (never as static files).
 - **Customer report** at `/r/<token>`: an immutable snapshot taken at completion, with versions and revocation of the link.
@@ -102,7 +106,7 @@ query by its organization. More in "Architecture in one minute" below.
 
 - Web only: no native mobile app and **no offline mode**. A technician needs a connection to save answers and photos.
 - No PDF report yet (the report is an HTML page), no e-mail or SMS sending: the dispatcher copies the link.
-- No user-management screens: users are created by the seed, `bootstrap:admin` or the scripts, not in the UI.
+- No password recovery by e-mail (the product sends no mail): an admin resets a password, and a lone admin who loses theirs has no way back.
 - No SLA, inventory, integrations, notifications or AI; no Redis, queues or object storage (photos live on a local volume behind a three-method `Storage` interface).
 - Tenant isolation is checked in the application and by tests, not by database row-level security.
 - One server instance (photos are on one volume). Backups are scripts you run; see [docs/operations.md](docs/operations.md).

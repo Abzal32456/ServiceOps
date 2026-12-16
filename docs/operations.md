@@ -32,12 +32,38 @@ the owner's computer). The backup that sits on the same disk as the data is not 
 
 **On Fly.io** the database and the volume are not on your machine, so:
 
-- Database: Managed Postgres keeps daily backups itself (check the plan's retention in the dashboard). For a copy of your own,
+- Database: Managed Postgres keeps backups itself; what exactly is below ("What Fly keeps"). For a copy of your own,
   open a proxy and dump: `fly mpg proxy` (connect string from the dashboard) and run `pg_dump` against `localhost`.
-- Photos: `fly ssh console -C "tar -czf - -C /data/uploads ." > uploads-$(date +%F).tar.gz` (from a POSIX shell), and
-  `fly volumes snapshots list` shows the volume snapshots Fly takes daily (retention: see the volumes docs). Snapshots restore into a
-  new volume: `fly volumes create uploads --snapshot-id <id>`.
-- Do this by hand weekly for the demo, and always before a migration that drops or rewrites a column.
+- Photos: the volume snapshots below; `fly ssh console` was unreliable for this project (tunnel timeouts), so a tar of the volume
+  through it is not something to count on.
+- Do a dump by hand weekly for the demo, and always before a migration that drops or rewrites a column.
+
+### What Fly keeps (checked 2026-12-16)
+
+Sources: [Managed Postgres Developer plan](https://docs.fly.io/postgres/developer-plan) (the "Backups" section and the plan table),
+[fly mpg restore](https://docs.fly.io/flyctl/mpg-restore), [Manage volume snapshots](https://docs.fly.io/volumes/snapshots).
+The pages carry no date; what follows is what they said on the check date, plus what `flyctl` showed for this project's own resources.
+
+| | What the docs say | What this project shows |
+| --- | --- | --- |
+| Managed Postgres, Developer plan | One full backup per day, kept for 1 day. Restore from a backup only, **no point-in-time restore**. | `fly mpg backup list <cluster> --all` listed two completed full backups (2026-12-15 12:31 UTC and 2026-12-16 05:25 UTC). The plan name is not printed by `fly mpg status`; the cluster was created as `dev-256`, which I take to be the Developer plan (not confirmed in the dashboard). Two backups more than a day apart is more than "kept for 1 day" suggests: do not count on more than the newest one. |
+| Managed Postgres, Basic and up | Backups kept for 10 days; restore from a backup or to a point in time. The page does not state the frequency. | Not used here. |
+| Restore | `fly mpg restore <cluster> --backup-id <id> [--name <new>]` (or `--pitr-time <RFC3339>` on plans that have it). It creates a **new cluster** (asynchronously, same organization, billed separately) and leaves the source untouched. `fly mpg backup list <cluster>` lists backups (`--all` for older than 24 hours); `fly mpg backup create` takes an on-demand full backup (inferred from the docs' remark that on-demand backups are full only; confirm with `--help`). | After a restore: point `DATABASE_URL` (secret) at the new cluster and redeploy. Not rehearsed on this cluster. |
+| Volume `uploads` | A snapshot every day on every volume, kept 5 days by default (configurable 1-60). Stored incrementally. A restore creates a new volume of the same or a larger size: `fly volumes snapshots list <vol>` then `fly volumes create uploads --snapshot-id <id> -s <GB>`. The docs warn that a daily snapshot can miss the latest writes and is not a primary backup. | At the check the volume (20 hours old) listed **no snapshots yet**. |
+
+What was done about it on the check date, at no cost in code or dependencies:
+
+- The `uploads` volume's snapshot retention was raised from the default 5 days to **30** (`fly volumes update <vol> --snapshot-retention 30`;
+  it applies to new snapshots) and one snapshot was requested by hand (`fly volumes snapshots create <vol>`).
+
+What stays open (technical debt, not closed here):
+
+- **The database has at most the newest daily backup on the Developer plan, and no point-in-time restore.** A real customer would need a
+  Basic (or higher) plan, or a scheduled dump to another place. `scripts/backup.sh` does the dump, but nothing runs it on a schedule for the
+  Fly demo (it would need a scheduler and a copy target outside Fly; that is infrastructure, not a one-line fix).
+- No restore has been rehearsed on Fly itself (only the script restore in a scratch container, below); the `fly mpg restore` and volume
+  restore commands above are from the documentation.
+- Secrets (`fly secrets`) cannot be read back: keep a copy of `DATABASE_URL` and the others outside Fly.
 
 ## Restore
 
@@ -76,10 +102,20 @@ had created data. Backup and restore ran in a `postgres:17-alpine` container on 
 - Not tested: restore on Fly.io itself (no account yet), and starting the application on the restored database (the counts and the
   files match, and the application only reads them).
 
+## User administration
+
+Admins manage people in the app (`/users`): create (the temporary password is shown **once**; if it is lost, reset the user's password),
+deactivate and reactivate, change the role, reset a password. A new or reset user must choose their own password at the first sign-in
+before anything else opens. At most 50 active users per organization. An admin cannot deactivate or reset themselves and the last active
+admin cannot be removed or demoted; a technician with work in progress cannot be deactivated until that work is finished or cancelled.
+Keep at least two admins: if the only admin loses their password there is **no recovery path** (no e-mail reset, the product sends no mail;
+`bootstrap:admin` creates a new organization and refuses to run once users exist). That is recorded as technical debt in docs/PROGRESS.md. In the demo (`DEMO_MODE`, demo organizations) all of this is refused with
+`demo_restricted` (ADR 0008).
+
 ## Updating the application
 
 1. Take a backup. 2. `fly deploy` (the release command applies the migrations first; a failing migration stops the release and the
-old version keeps running). 3. `node scripts/smoke.mjs https://<app>.fly.dev` with `SMOKE_PASSWORD` (needs the demo accounts).
+old version keeps running; an unreachable database is retried with pauses first, ADR 0007). 3. `node scripts/smoke.mjs https://<app>.fly.dev` with `SMOKE_PASSWORD` (needs the demo accounts).
 Migrations are written to be applied before the new code runs, so a rollback of the code is `fly deploy --image <previous image>`
 as long as the migration was additive (adds, does not drop).
 
