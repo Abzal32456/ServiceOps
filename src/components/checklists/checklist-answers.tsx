@@ -15,7 +15,7 @@ export function ChecklistAnswers({ rows }: { rows: AnswerRow[] }) {
       {rows.map((row, index) => {
         const text = formatAnswer(row, row.answer);
         return (
-          <li key={index} className="flex flex-col gap-0.5 px-3 py-2">
+          <li key={index} className="flex break-inside-avoid flex-col gap-0.5 px-3 py-2">
             <span className="text-muted-foreground text-sm break-words">{row.label}</span>
             <span className="break-words whitespace-pre-line">{text ?? "—"}</span>
           </li>

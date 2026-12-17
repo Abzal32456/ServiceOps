@@ -229,6 +229,9 @@ export const ru = {
     startedAt: "Начало работ",
     completedAt: "Завершение работ",
     summary: "Выполненные работы",
+    print: "Печать / сохранить как PDF",
+    page: "Стр.",
+    of: "из",
     unavailableTitle: "Отчёт недоступен",
     unavailable: "Ссылка недействительна или была отозвана. Обратитесь в сервисную компанию.",
     // The dispatcher's panel on the work order card.
