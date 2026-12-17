@@ -54,6 +54,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 {ru.templates.nav}
               </Link>
             ) : null}
+            {can(auth, "customer:write") ? (
+              <Link href="/import" className="underline-offset-4 hover:underline">
+                {ru.imports.nav}
+              </Link>
+            ) : null}
             {can(auth, "user:manage") ? (
               <Link href="/users" className="underline-offset-4 hover:underline">
                 {ru.users.nav}

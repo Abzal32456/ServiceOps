@@ -28,8 +28,8 @@ export function postJson<T>(url: string, body?: unknown): Promise<ApiResult<T>> 
   return sendJson<T>("POST", url, body);
 }
 
-/** Sends a multipart form (a file upload) to our own API and normalizes the response, like `sendJson`. */
-export async function sendForm<T>(url: string, form: FormData): Promise<ApiResult<T>> {
+/** Sends a multipart form or a file (a Blob as the raw body) to our own API and normalizes the response, like `sendJson`. */
+export async function sendForm<T>(url: string, form: FormData | Blob): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, { method: "POST", body: form });
     const json = (await response.json().catch(() => null)) as { error?: ApiError } | T | null;
