@@ -1141,6 +1141,13 @@ Closes the list and freezes the version. After this the code changes only for bu
 - **The export of a very large organization is built in memory** (counts in the thousands are fine; tens of thousands of audit rows were not tried).
 - Checked at 375 px and at 1280 px: the import page (check with errors, duplicates, load); not the print version on a phone.
 
+### Numbers (Phase 1 final stage)
+
+- 36 files changed, +3063 / -29 lines against the commit before this stage (`e0e9e1c`): about 1530 lines of code, 1340 of tests and 200 of docs (this numbers note itself not counted).
+- Tests: 836 in 63 files (`pnpm test`: 789 in 56 files; `pnpm test:integration`: 47 in 7 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
+  New: the CSV reader and writer (15), the printable report (4), the export (10 + the command), the import service (47) and over HTTP on a real server (2).
+- No new dependency (the CSV reader is 140 lines and is tested for quotes, line breaks in quotes, encodings and the formula guard).
+
 ## Phase 2 backlog
 
 A reference list, not a to-do list: nothing here is started, and every item says what it waits for. Phase 2 is driven by pilot feedback.
