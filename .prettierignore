@@ -14,4 +14,5 @@ prisma/migrations
 # Documents written by hand (tables and wording are not code): the plan and the project rules
 docs
 CLAUDE.md
+CHANGELOG.md
 README.md
