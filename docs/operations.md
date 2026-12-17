@@ -163,6 +163,27 @@ an export with missing photos is not complete and must not be handed over as if 
 (`Get-FileHash -Algorithm SHA256 <file>`) against `manifest.json`. The export reads one consistent snapshot of the database (a repeatable-read transaction), so it can run while the application is in use.
 It does not change any data. Hand the directory over through a channel you trust and delete your copy afterwards: the files hold the customer's people and addresses.
 
+## Import of customers, locations and assets
+
+An admin or a dispatcher imports from CSV on the page **Import** (`/import`): pick what to load, download the template (the title row and two example rows), fill it in Excel, save it as CSV
+(Excel: "Save as → CSV UTF-8", the older plain "CSV" in Windows-1251 also works), pick the file and press "Check file". The check writes **nothing**: it shows how many rows will be created and how many are skipped as
+duplicates, and a table of errors by row, field and reason. Only when there are no errors does the page offer "Load", and a load is **all or nothing**: one transaction, and one audit record
+(`entity_type = import`: kind, rows, created, skipped; no names or other content).
+
+| What | Rule |
+| --- | --- |
+| Order | customers first; locations name their customer ("Клиент"); assets name customer and location ("Клиент", "Объект"). A name is matched without regard to case and extra spaces, and only among the organization's own records. An unknown, archived or ambiguous name is a row error |
+| Duplicates (skipped, listed, not errors) | a customer by normalized name (archived ones too); a location by customer + name; an asset by location + serial number, an asset without a serial number is always new. A repeat inside the file counts as a duplicate too |
+| Encoding and delimiter | detected: UTF-8 with or without BOM, Windows-1251; `;` or `,`. Anything else (UTF-16, DOS 866, binary) is refused with an explicit message instead of being guessed |
+| Limits (constants in `src/modules/imports/schema.ts`) | 1 MB, 1000 rows (blank lines do not count), 20 loads per organization in any 24 hours (checks do not count); the response lists at most 200 errors, the total is exact |
+| Dates and categories | the date as `15.03.2022` or `2022-03-15`, not in the future; the category as the label from the app or `refrigeration`, `hvac`, `other` |
+| Who | admin and dispatcher; a technician gets 403 and no menu entry |
+| Demo | in `DEMO_MODE` and in demo organizations the check works and the load is refused (`403 demo_restricted`) |
+
+A value that starts with an apostrophe in front of `=`, `+`, `-` or `@` (what the export writes so that a spreadsheet does not run it as a formula) is read back without the apostrophe.
+Assets loaded this way get their QR tokens like any other, and there is no audit record per asset, only the one for the whole import. If a load goes wrong halfway the database rolls the whole thing back; nothing is left to clean up.
+Undoing a finished import is not built: the rows are ordinary customers, locations and assets, which are archived one by one in the app (hypothesis: that is enough; verify via interviews).
+
 ## Leads: requests for the pilot
 
 The landing page (`/`) has a form; its requests are rows of the global `lead` table (ADR 0009). There is no screen for them: the operator reads and deletes them inside the deployment.

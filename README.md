@@ -5,6 +5,11 @@ Field service management for HVAC and refrigeration companies, built as a portfo
 A dispatcher creates a work order for a customer site (and optionally an asset), assigns a technician, the technician works through a
 checklist and takes photos on a phone-sized web page, and the system produces a report the dispatcher sends to the customer as a link.
 
+## Status
+
+**Phase 1 is complete (v1.0.0). Phase 2 is driven by pilot feedback:** the code changes from here only for bugs and for what real users' data asks for.
+What happened, stage by stage: [CHANGELOG.md](CHANGELOG.md). What is deliberately not built, and what each item waits for: "Phase 2 backlog" in [docs/PROGRESS.md](docs/PROGRESS.md).
+
 ## Demo
 
 **https://serviceops-demo.fly.dev**: a live deployment on Fly.io (Frankfurt), one machine, Managed PostgreSQL, a volume for the photos.
@@ -79,7 +84,7 @@ query by its organization. More in "Architecture in one minute" below.
 
 1. **Customer interviews first.** Most numbers here (minimum photos, checklist items, whether a started job can be reassigned, whether offline is needed) are
    hypotheses marked "verify via interviews" in [docs/PROGRESS.md](docs/PROGRESS.md); the ranked list of questions is there, and [docs/INTERVIEWS.md](docs/INTERVIEWS.md) has the interview template and every hypothesis in one table with an empty status column.
-2. **PDF report** on top of the HTML one (slice 11, deliberately postponed: its shape depends on what customers actually want to receive).
+2. **Server-side PDF report.** The report already has a print version (button "Печать / сохранить как PDF": A4, running head with the organization and the work-order number, page numbers, rows and photos are never cut by a page break), so a PDF made by the server is **deferred until there is real demand**: its shape depends on what customers actually want to receive ([ADR 0002](docs/decisions/0002-pdf-generation.md)).
 3. **QR reissue:** a QR token is permanent today; an admin action that replaces it and writes an audit record is the first piece of technical debt to pay.
 4. **Mobile app and offline mode,** only if the interviews show technicians work without a connection (basements, cold rooms).
 5. Audit log made immutable in the database, user management screens, scheduled backups copied off the host.
@@ -97,7 +102,9 @@ query by its organization. More in "Architecture in one minute" below.
   in a template editor (check, number with a unit, text; required; reorder; up to 50 items); a snapshot is attached to each work order, answers autosave,
   required items and a minimum number of photos must be done before completion.
 - **Photos** taken with the phone camera, compressed in the browser, stored behind an authorized route (never as static files).
-- **Customer report** at `/r/<token>`: an immutable snapshot taken at completion, with versions and revocation of the link.
+- **Customer report** at `/r/<token>`: an immutable snapshot taken at completion, with versions and revocation of the link, and a print version (A4, page numbers, nothing cut across pages).
+- **CSV import** of customers, locations and assets for admins and dispatchers (`/import`): a template per kind, a check that lists every row error before anything is written, then a confirmed all-or-nothing load with one audit record; UTF-8 or Windows-1251, `;` or `,`; at most 1 MB, 1000 rows and 20 loads a day; duplicates are skipped; read-only check in the demo.
+- **Export of one organization** (`pnpm org:export`, an operator command): CSV files that Excel opens, the photos and a manifest with checksums; never passwords, tokens or QR codes ([docs/operations.md](docs/operations.md)).
 - **Landing page and pilot requests** (`/`, `/privacy`): problem, what works, screenshots, the pilot terms and a request form. Requests go to a global `lead` table that no tenant code can read
   and are listed and deleted only by operator commands; visits are counted anonymously per day and link label (no cookies, no identifiers) and read with `pnpm funnel` ([ADR 0009](docs/decisions/0009-pilot-requests-lead-table.md)); no cookies and no third-party analytics. Only these two pages are indexed.
   How leads and answers to outreach become interviews and hypotheses: [docs/INTERVIEWS.md](docs/INTERVIEWS.md); how a pilot is run: [docs/PILOT.md](docs/PILOT.md).
@@ -108,8 +115,8 @@ query by its organization. More in "Architecture in one minute" below.
 ## Limitations (on purpose)
 
 - Web only: no native mobile app and **no offline mode**. A technician needs a connection to save answers and photos.
-- No PDF report yet (the report is an HTML page), no e-mail or SMS sending: the dispatcher copies the link.
-- No data export and no CSV import yet (a pilot enters data by hand; the list of what is missing is in [docs/PILOT.md](docs/PILOT.md)). The landing form's contacts and requests are the owner's, not an organization's.
+- The report is an HTML page with a print version; there is **no server-side PDF** (deferred until real demand) and no e-mail or SMS sending: the dispatcher copies the link.
+- Import takes CSV only (no `.xlsx`: save the sheet as CSV), and the export is a command for the operator, not a button. The list of what is missing is in [docs/PILOT.md](docs/PILOT.md). The landing form's contacts and requests are the owner's, not an organization's.
 - No password recovery by e-mail (the product sends no mail): an admin resets a password, and a lone admin who loses theirs is recovered by an operator command (`pnpm admin:reset-password`, [docs/operations.md](docs/operations.md)).
 - No SLA, inventory, integrations, notifications or AI; no Redis, queues or object storage (photos live on a local volume behind a three-method `Storage` interface).
 - Tenant isolation is checked in the application and by tests, not by database row-level security.
@@ -176,6 +183,7 @@ Create the first administrator and check the whole loop as described in [docs/op
 | `pnpm bootstrap:admin`                             | First organization and administrator (`BOOTSTRAP_ORGANIZATION`, `BOOTSTRAP_ADMIN_EMAIL`; password generated or from a variable) |
 | `pnpm funnel`                                      | Visits of the landing page, requests and conversion per day and link label (`/?src=wa1`); read-only, run inside the deployment ([docs/operations.md](docs/operations.md)) |
 | `pnpm leads:list` / `pnpm leads:delete <id>`       | Pilot requests from the landing form: list (older than 12 months are marked) / delete one by id; run inside the deployment ([docs/operations.md](docs/operations.md)) |
+| `pnpm org:export`                                  | One organization's data into a directory: CSV (UTF-8 BOM, `;`), `photos/`, `manifest.json` with counts and checksums; `ORGANIZATION` (exact name) and `OUT_DIR` are required, no passwords or tokens ([docs/operations.md](docs/operations.md)) |
 | `pnpm admin:reset-password`                        | Recovery: new temporary password for one active user (`RESET_EMAIL`, `RESET_ORGANIZATION`), printed once; refuses the demo |
 
 ## Configuration

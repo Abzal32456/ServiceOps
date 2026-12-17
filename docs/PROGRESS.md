@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-15 (slice 12)
+Updated: 2026-12-17 (Phase 1 final stage, v1.0.0)
 
 ## Slice plan (revised after approval)
 
@@ -1108,3 +1108,51 @@ Measures where visitors come from and what converts, with no cookie, no script f
 
 - 27 files changed, +743 / -15 lines against the commit before this stage (`dc08508`, code, tests and docs; this numbers note itself not counted).
 - Tests: 756 in 58 files (`pnpm test`: 712 in 52 files; `pnpm test:integration`: 44 in 6 files, also run without a `.env` as CI does). Typecheck, lint and `next build` clean.
+
+## Phase 1 final stage (2026-12-17): print version, export, CSV import, freeze (v1.0.0)
+
+Closes the list and freezes the version. After this the code changes only for bugs and for what real users' data asks for.
+
+### Delivered
+
+- **Print version of the report** (`/r/<token>`): button "Печать / сохранить как PDF" (`window.print()`, hidden in print), A4 with margins, a running head "organization · work-order number" on every page and "Стр. N из M" at the bottom
+  (CSS paged media: the head is a custom property written into a `<style>` from the snapshot with the string escaped, `@page { @top-left }`), checklist rows, definition-list items and photos with `break-inside: avoid`, photos at most the page width and 85 mm high,
+  photos loaded eagerly so a printed page never lacks a lazy image. Verified by printing to PDF in headless Edge: a 2-page report, then a stress report (36 checklist rows, 9 photos, 4 pages), every page looked at. A server-side PDF stays deferred (ADR 0002 addendum, README).
+- **`pnpm org:export`** (`prisma/org-export.ts`, `src/modules/org-export`): `ORGANIZATION` (exact name) and `OUT_DIR` (new or empty) are required, there is no mode without a filter. CSV files (customers, locations, assets, work orders, checklist results one row per item, users, audit log, photos), `photos/`, `manifest.json`
+  (format, version, date, organization, counts, size and SHA-256 of every file, missing photos). UTF-8 with BOM, `;`, CRLF; values starting with `= + - @`, tab or CR get a leading apostrophe. One repeatable-read transaction. Never exported: password hashes, sessions, asset QR tokens, report tokens (users are selected by an explicit column list).
+  Exit code 1 and a named list when a photo file is missing. Documented in operations.md and PILOT.md.
+- **CSV import** (`src/modules/imports`, `/api/imports/[kind]`, page `/import`, nav entry for admin and dispatcher): own reader in `src/platform/csv.ts` (no new dependency: quotes, doubled quotes, line breaks inside quotes, BOM, `;`/`,`, UTF-8 strictly decoded first, then Windows-1251 only if the non-ASCII text reads as Russian; UTF-16, DOS 866 and binary data are refused).
+  Check mode writes nothing and is allowed in the demo; commit mode is `assertNotDemo` + one transaction under an organization lock (duplicate check, the 20-a-day limit and the write cannot go stale), one audit record `import` with kind, rows, created, skipped. Row errors are (row as a spreadsheet numbers it, column title, reason code);
+  at most 200 are listed, the totals are exact. Limits are constants: 1 MB, 1000 rows, 20 per day. Templates (three, UTF-8 BOM, two example rows) come from the same column definitions the import reads.
+- **Freeze:** CHANGELOG.md, README "Status", the Phase 2 backlog below, README links to documents checked.
+
+### Assumptions to verify via interviews
+
+- The customer's lists are spreadsheets that can be saved as CSV with these columns (INTERVIEWS Г-27); that an asset is found by customer + location name and a duplicate is the same serial number at the same location.
+- A pilot customer does not need a button to export their own data (Г-28) and the printed report is enough without a server PDF (Г-29).
+- Undoing an import by archiving rows one by one is acceptable.
+
+### Gaps and technical debt
+
+- **Imported assets have no audit record each,** only the one for the whole import (CLAUDE.md rule 3 asks for one per asset change; the stage text asked for one per import, with numbers and no content). Customers and locations were never audited.
+- **The print head and page numbers need CSS margin boxes** (Chrome, Edge); Firefox and Safari print the content without them. Not checked in other browsers or on a phone's print dialog.
+- **The import counts rows by the file's records, not lines;** a cell with a line break is one row. Rows are matched by exact normalized name: "ООО Ромашка" and "Ромашка ООО" are different customers.
+- **The 20-a-day limit counts audit records** of committed imports (a record disappears with a rollback, so a failed import does not use a slot); a check does not count and is not limited except by the size and row limits.
+- **The export of a very large organization is built in memory** (counts in the thousands are fine; tens of thousands of audit rows were not tried).
+- Checked at 375 px and at 1280 px: the import page (check with errors, duplicates, load); not the print version on a phone.
+
+## Phase 2 backlog
+
+A reference list, not a to-do list: nothing here is started, and every item says what it waits for. Phase 2 is driven by pilot feedback.
+
+1. **Server-side PDF report.** Print from the browser exists. Блокируется: нет данных рынка (хотят ли получатели отчёта файл, а не ссылку и печать: Г-29).
+2. **Mobile app and offline mode.** Блокируется: нет клиента с реальными данными (работают ли техники без связи, в подвалах и холодильных камерах: Г-04).
+3. **SLA engine** (response and repair deadlines, escalation). Блокируется: нет клиента с реальными данными (какие сроки реально записаны в договорах и кто за ними следит).
+4. **Planned maintenance** (schedules, recurring work orders). Блокируется: нет клиента с реальными данными (как компания сейчас планирует ТО и по каким периодам).
+5. **Inventory** (parts, stock, consumption on a work order). Блокируется: нет данных рынка (нужен ли учёт запчастей именно в этом продукте, а не в 1С или таблице).
+6. **1C integration.** Блокируется: нет клиента с реальными данными (какая конфигурация 1С, что и в какую сторону переносить).
+7. **QR token reissue** (an admin action that replaces a lost or leaked token and writes an audit record). Блокируется: нет клиента с реальными данными (теряются ли наклейки и сколько их).
+8. **Backup schedule to external storage** (a scheduled dump copied off the host; restore rehearsed on Fly). Блокируется: нет клиента с реальными данными (нужна реальная база, которую жалко потерять, и решение владельца о плане Fly).
+9. **Limits** (photo quota, 50 users, import sizes, request rates) tuned to real use. Блокируется: нет клиента с реальными данными (сколько фото, людей и записей на самом деле).
+10. **CAPTCHA on the landing form.** Блокируется: нет данных рынка (сколько спама придёт, пока форма видна только по ссылкам с метками; сейчас хватает лимита заявок).
+11. **Kazakh language** (UI and report). Блокируется: нет данных рынка (просят ли целевые компании интерфейс на казахском).
