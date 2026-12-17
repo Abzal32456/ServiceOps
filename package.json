@@ -27,7 +27,8 @@
     "admin:reset-password": "tsx prisma/admin-reset-password.ts",
     "leads:list": "tsx prisma/leads-list.ts",
     "leads:delete": "tsx prisma/leads-delete.ts",
-    "funnel": "tsx prisma/funnel.ts"
+    "funnel": "tsx prisma/funnel.ts",
+    "org:export": "tsx prisma/org-export.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

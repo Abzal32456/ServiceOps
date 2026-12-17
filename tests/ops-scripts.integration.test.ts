@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -249,4 +249,53 @@ describe("funnel", () => {
     expect(result.out).toMatch(/total\s+50\s+1\s+2\.0%/);
     expect([await db.lead.count(), await db.landingVisit.count()]).toEqual(before);
   }, 120_000);
+});
+
+describe("org:export", () => {
+  const boot = { BOOTSTRAP_ORGANIZATION: "Север Климат", BOOTSTRAP_ADMIN_EMAIL: "boss@example.test" };
+
+  it("needs both parameters, an exact organization name and an empty directory; there is no mode without a filter", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "serviceops-orgexport-"));
+    try {
+      await script("prisma/bootstrap-admin.ts", { ...boot, BOOTSTRAP_ADMIN_PASSWORD: "the-old-password-1" });
+      const out = path.join(dir, "out");
+      const noOrg = await script("prisma/org-export.ts", { OUT_DIR: out });
+      expect(noOrg.code).toBe(1);
+      expect(noOrg.out).toMatch(/Not exported: validation_failed/);
+      const noDir = await script("prisma/org-export.ts", { ORGANIZATION: "Север Климат" });
+      expect(noDir.code).toBe(1);
+      expect(noDir.out).toMatch(/Not exported: validation_failed/);
+      const typo = await script("prisma/org-export.ts", { ORGANIZATION: "Север", OUT_DIR: out });
+      expect(typo.code).toBe(1);
+      expect(typo.out).toMatch(/Not exported: organization_not_found/);
+      expect(await readdir(dir)).toEqual([]);
+
+      const storage = path.join(dir, "uploads");
+      const ok = await script("prisma/org-export.ts", {
+        ORGANIZATION: "Север Климат",
+        OUT_DIR: out,
+        STORAGE_DIR: storage,
+      });
+      expect(ok.code, ok.out).toBe(0);
+      expect(ok.out).toMatch(/Exported "Север Климат"/);
+      expect(ok.out).toMatch(/users: 1/);
+      const files = await readdir(out);
+      expect(files).toEqual(
+        expect.arrayContaining(["customers.csv", "users.csv", "audit_log.csv", "manifest.json", "photos"]),
+      );
+      const users = await readFile(path.join(out, "users.csv"), "utf8");
+      expect(users).toContain("boss@example.test");
+      expect(users).not.toMatch(/\$argon|\$2[aby]\$|scrypt/i);
+
+      const again = await script("prisma/org-export.ts", {
+        ORGANIZATION: "Север Климат",
+        OUT_DIR: out,
+        STORAGE_DIR: storage,
+      });
+      expect(again.code).toBe(1);
+      expect(again.out).toMatch(/Not exported: out_dir_not_empty/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });

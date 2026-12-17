@@ -125,6 +125,44 @@ The last line of the output is the password; hand it over in person or through a
 On the public demo the command refuses (`demo_restricted`): `DEMO_MODE` applies to the whole deployment, so a real pilot needs an app of its own. In the demo (`DEMO_MODE`, demo organizations) all of this is refused with
 `demo_restricted` (ADR 0008).
 
+## Export of one organization's data
+
+`pnpm org:export` writes everything that belongs to **one** organization into a directory, so that a pilot customer can take their data
+away (or you can hand it back at the end of a pilot). It is a command for the operator, not a button in the app. There is no mode without
+a filter: both parameters are required, the name must match **exactly** (no fuzzy match; two organizations with one name are refused),
+and the directory must be new or empty (nothing is ever mixed into an old export).
+
+```powershell
+# on Fly.io: write into the machine, then copy the directory out (PowerShell; $fly is the flyctl path, see docs/deploy.md)
+& $fly ssh console -a <app> -C "env ORGANIZATION='My Company' OUT_DIR=/tmp/export ops-script prisma/org-export.ts"
+& $fly ssh console -a <app> -C "tar -czf /tmp/export.tgz -C /tmp export"
+& $fly ssh sftp get /tmp/export.tgz ./export.tgz -a <app>
+# anywhere else, in the checkout or the container with DATABASE_URL (and STORAGE_DIR, if it is not the default) set:
+#   ORGANIZATION='My Company' OUT_DIR=./export pnpm org:export
+```
+
+What is written:
+
+| File | Content |
+| --- | --- |
+| `customers.csv`, `locations.csv`, `assets.csv` | the directory, archived records included (`archived_at` says which) |
+| `work_orders.csv` | every work order with customer, location, asset, assignee, dates and the completion summary |
+| `checklist_results.csv` | one row per checklist item of every work order: the item, its type and unit and the answer |
+| `users.csv` | e-mail, name, role, active or not. **No** passwords, hashes or session tokens |
+| `audit_log.csv` | the audit log (who, when, what, before and after as JSON; secrets were already redacted when it was written) |
+| `photos.csv` and `photos/` | the photo files, named by id, with the work order each belongs to |
+| `manifest.json` | format and version, date, organization, record counts, the size and SHA-256 of every file, the photos that were missing |
+
+The files are UTF-8 **with a byte order mark**, `;` is the separator and lines end with CRLF, so Excel in Russia opens them with a double click
+(in another locale choose "Data → From text" and the delimiter `;`). Text that would start with `=`, `+`, `-` or `@` gets a leading apostrophe, so that a
+customer called `=HYPERLINK(...)` cannot run as a formula in a spreadsheet. **Never written:** passwords and hashes, session tokens, the QR tokens of assets, the tokens of report links.
+The customer reports themselves are not exported (they are rebuilt from the work orders); the link of a report is a secret of the organization.
+
+If a photo is listed in the database but missing on the disk, the command still finishes, names the file in the output and in `manifest.missingPhotos`, and exits with code 1:
+an export with missing photos is not complete and must not be handed over as if it were. Check afterwards: `manifest.counts` against what the customer expects, and the checksums
+(`Get-FileHash -Algorithm SHA256 <file>`) against `manifest.json`. The export reads one consistent snapshot of the database (a repeatable-read transaction), so it can run while the application is in use.
+It does not change any data. Hand the directory over through a channel you trust and delete your copy afterwards: the files hold the customer's people and addresses.
+
 ## Leads: requests for the pilot
 
 The landing page (`/`) has a form; its requests are rows of the global `lead` table (ADR 0009). There is no screen for them: the operator reads and deletes them inside the deployment.

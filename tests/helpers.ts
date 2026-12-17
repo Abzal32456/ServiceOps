@@ -79,7 +79,7 @@ export async function installFailureTrigger(
 
 export async function dropFailureTriggers(): Promise<void> {
   await db.$executeRawUnsafe("DROP TRIGGER IF EXISTS test_fail_audit ON audit_log");
-  for (const table of ["asset", "work_order", "report", "checklist_result", "attachment"]) {
+  for (const table of ["asset", "work_order", "report", "checklist_result", "attachment", "customer", "location"]) {
     await db.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_fail_commit ON "${table}"`);
   }
   await db.$executeRawUnsafe("DROP FUNCTION IF EXISTS test_fail()");
