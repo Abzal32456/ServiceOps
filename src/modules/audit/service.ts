@@ -44,6 +44,32 @@ export async function recordAsSystem(
   await insert(tx, organizationId, null, entry);
 }
 
+/**
+ * Appends many audit records in one statement (the CSV import writes one per created row). Same rules as `record`: `tx` is the
+ * transaction of the change, every entry is validated, secrets are redacted.
+ */
+export async function recordMany(
+  tx: Prisma.TransactionClient,
+  ctx: AuthContext,
+  entries: readonly AuditEntryInput[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  await tx.auditLog.createMany({
+    data: entries.map((entry) => {
+      const { entityType, entityId, action } = parseWith(auditEntry, entry);
+      return {
+        organizationId: ctx.organizationId,
+        actorUserId: ctx.userId,
+        entityType,
+        entityId,
+        action,
+        before: toJson(entry.before),
+        after: toJson(entry.after),
+      };
+    }),
+  });
+}
+
 async function insert(
   tx: Prisma.TransactionClient,
   organizationId: string,

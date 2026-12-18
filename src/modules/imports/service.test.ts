@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAsset } from "@/modules/assets";
 import type { AuthContext } from "@/platform/auth-context";
 import { CSV_BOM, toCsv } from "@/platform/csv";
 import { db } from "@/platform/db";
@@ -168,7 +169,13 @@ describe("customers", () => {
     const audits = await importAudits(adminA);
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ action: "import", actorUserId: dispatcherA.userId, before: null });
-    expect(audits[0]!.after).toEqual({ kind: "customers", rows: 2, created: 2, skipped: 0 });
+    expect(audits[0]!.after).toEqual({
+      importId: audits[0]!.entityId,
+      kind: "customers",
+      rows: 2,
+      created: 2,
+      skipped: 0,
+    });
     // The content of the file is nowhere in the log.
     expect(JSON.stringify(audits[0])).not.toMatch(/Север|Юг|Иван|ivan|700/);
   });
@@ -189,7 +196,12 @@ describe("customers", () => {
     ]);
     const names = (await db.customer.findMany({ where: { organizationId: adminA.organizationId } })).map((c) => c.name);
     expect(names.sort()).toEqual(["Другой", "Новый", "Старый клиент", "ТОО Север"].sort());
-    expect((await importAudits(adminA))[0]!.after).toEqual({ kind: "customers", rows: 5, created: 2, skipped: 3 });
+    expect((await importAudits(adminA))[0]!.after).toMatchObject({
+      kind: "customers",
+      rows: 5,
+      created: 2,
+      skipped: 3,
+    });
   });
 
   it("a file where everything is a duplicate commits nothing and writes no audit record (the check says so)", async () => {
@@ -640,6 +652,47 @@ describe("limits", () => {
   });
 });
 
+describe("1000 rows with an audit record each", () => {
+  it("commits 1000 customers, 1000 locations and 1000 assets, each with its audit record, well inside the transaction limit", async () => {
+    const timings: Record<string, number> = {};
+    const timed = async (name: string, run: () => Promise<unknown>) => {
+      const started = performance.now();
+      await run();
+      timings[name] = Math.round(performance.now() - started);
+    };
+    const names = Array.from({ length: 1000 }, (_, i) => `Клиент ${String(i).padStart(4, "0")}`);
+    await timed("customers", () => commit(adminA, "customers", customersFile(...names)));
+    const c = await db.customer.findFirstOrThrow({ where: { organizationId: adminA.organizationId, name: names[0]! } });
+    const sites = names.map((_, i) => ["Клиент 0000", `Склад ${String(i).padStart(4, "0")}`, ADDRESS, "", "", ""]);
+    await timed("locations", () => commit(adminA, "locations", file("locations", sites)));
+    const assets = names.map((_, i) => [
+      "Клиент 0000",
+      `Склад ${String(i % 1000).padStart(4, "0")}`,
+      `Агрегат ${i}`,
+      "hvac",
+      "Производитель",
+      "Модель",
+      `SN-${i}`,
+      "15.03.2022",
+      "Заметка о состоянии агрегата",
+    ]);
+    await timed("assets", () => commit(adminA, "assets", file("assets", assets)));
+
+    expect(c).toBeTruthy();
+    const where = { organizationId: adminA.organizationId };
+    expect(await db.auditLog.count({ where: { ...where, action: "import_create", entityType: "customer" } })).toBe(
+      1000,
+    );
+    expect(await db.auditLog.count({ where: { ...where, action: "import_create", entityType: "location" } })).toBe(
+      1000,
+    );
+    expect(await db.auditLog.count({ where: { ...where, action: "import_create", entityType: "asset" } })).toBe(1000);
+    expect(await db.auditLog.count({ where: { ...where, action: "import" } })).toBe(3);
+    // Far below the 60 s of the transaction, even on a slow CI runner.
+    for (const [name, ms] of Object.entries(timings)) expect(ms, name).toBeLessThan(20_000);
+  }, 180_000);
+});
+
 describe("all or nothing", () => {
   it("rolls back every row when the database fails at the end of the transaction", async () => {
     await installFailureTrigger("commit", "customer");
@@ -683,6 +736,186 @@ describe("all or nothing", () => {
     );
     expect(await customerCount(adminA)).toBe(2);
     expect(await importAudits(adminA)).toHaveLength(1);
+  });
+});
+
+describe("audit: one record per created row", () => {
+  const perRecord = (ctx: AuthContext) =>
+    db.auditLog.findMany({ where: { organizationId: ctx.organizationId, action: "import_create" } });
+
+  it("customers: every created row has an import_create record with the same importId, before null, and the fields of its row; skipped duplicates have none", async () => {
+    await customer(adminA, "Уже есть");
+    const bytes = file("customers", [
+      ["Уже есть", "", "", "", ""],
+      ["Новый 1", "Иван", "+7 700 000 00 00", "A@B.KZ", "заметка"],
+      ["Новый 2", "", "", "", ""],
+      ["новый 2", "", "", "", ""],
+    ]);
+    const result = await commit(adminA, "customers", bytes);
+    expect(result).toMatchObject({ created: 2, skippedCount: 2 });
+    const created = await db.customer.findMany({
+      where: { organizationId: adminA.organizationId, name: { startsWith: "Новый" } },
+    });
+    const records = await perRecord(adminA);
+    expect(records).toHaveLength(2); // nothing for the existing customer, nothing for the repeat
+    const [summary] = await importAudits(adminA);
+    const importId = summary!.entityId;
+    expect(summary).toMatchObject({ action: "import", after: { importId, created: 2, skipped: 2 } });
+    for (const row of created) {
+      const entry = records.find((r) => r.entityId === row.id)!;
+      expect(entry, row.name).toBeDefined();
+      expect(entry).toMatchObject({
+        entityType: "customer",
+        action: "import_create",
+        actorUserId: adminA.userId,
+        organizationId: adminA.organizationId,
+        before: null,
+      });
+      expect(entry.after).toEqual({
+        name: row.name,
+        contactName: row.contactName,
+        phone: row.phone,
+        email: row.email,
+        notes: row.notes,
+        archivedAt: null,
+        importId,
+      });
+    }
+    expect(records.find((r) => (r.after as { name: string }).name === "Новый 1")!.after).toMatchObject({
+      email: "a@b.kz",
+      phone: "+7 700 000 00 00",
+    });
+  });
+
+  it("locations: entity type location, the fields of an ordinary location, the same importId", async () => {
+    const c = await customer(adminA, "Первый");
+    await commit(
+      adminA,
+      "locations",
+      file("locations", [
+        ["Первый", "Склад", ADDRESS, "Пётр", "+7 700 111 22 33", "вход со двора"],
+        ["Первый", "Офис", ADDRESS, "", "", ""],
+      ]),
+    );
+    const records = await perRecord(adminA);
+    expect(records).toHaveLength(2);
+    const rows = await db.location.findMany({ where: { organizationId: adminA.organizationId } });
+    const [summary] = await importAudits(adminA);
+    for (const row of rows) {
+      const entry = records.find((r) => r.entityId === row.id)!;
+      expect(entry).toMatchObject({ entityType: "location", before: null });
+      expect(entry.after).toEqual({
+        customerId: c.id,
+        name: row.name,
+        address: ADDRESS,
+        contactName: row.contactName,
+        phone: row.phone,
+        accessNotes: row.accessNotes,
+        archivedAt: null,
+        importId: summary!.entityId,
+      });
+    }
+  });
+
+  it("assets: the same fields as the audit record of an asset created in the app, plus importId, and never the QR token", async () => {
+    const c = await customer(adminA, "Первый");
+    const l = await location(adminA, c.id, "Склад");
+    await commit(
+      adminA,
+      "assets",
+      file("assets", [["Первый", "Склад", "Насос", "hvac", "Grundfos", "CM 5", "S-1", "15.03.2022", "заметка"]]),
+    );
+    const manual = await createAsset(adminA, {
+      locationId: l.id,
+      name: "Насос",
+      category: "hvac",
+      manufacturer: "Grundfos",
+      model: "CM 5",
+      serialNumber: "S-2",
+      installedAt: "2022-03-15",
+      notes: "заметка",
+    });
+    const imported = await db.asset.findFirstOrThrow({
+      where: { organizationId: adminA.organizationId, serialNumber: "S-1" },
+    });
+    const [entry] = await perRecord(adminA);
+    const ordinary = await db.auditLog.findFirstOrThrow({
+      where: { entityType: "asset", action: "create", entityId: manual.id },
+    });
+    const [summary] = await importAudits(adminA);
+    expect(entry).toMatchObject({ entityType: "asset", entityId: imported.id, before: null });
+    // The ordinary record's fields, the same keys, the same values (the serial number differs), plus the import id.
+    const { importId, ...fields } = entry!.after as Record<string, unknown>;
+    expect(importId).toBe(summary!.entityId);
+    expect(Object.keys(fields).sort()).toEqual(Object.keys(ordinary.after as object).sort());
+    expect(fields).toEqual({ ...(ordinary.after as object), serialNumber: "S-1" });
+    expect(JSON.stringify(entry)).not.toContain(imported.qrToken);
+    expect(JSON.stringify(entry)).not.toMatch(/qr/i);
+  });
+
+  it("every import has its own importId, and the records of two imports are not mixed up", async () => {
+    await commit(adminA, "customers", customersFile("Первый", "Второй"));
+    await commit(adminA, "customers", customersFile("Третий"));
+    const summaries = await importAudits(adminA);
+    expect(summaries).toHaveLength(2);
+    const ids = summaries.map((s) => s.entityId);
+    expect(new Set(ids).size).toBe(2);
+    const records = await perRecord(adminA);
+    for (const id of ids) {
+      const mine = records.filter((r) => (r.after as { importId: string }).importId === id);
+      const summary = summaries.find((s) => s.entityId === id)!;
+      expect(mine).toHaveLength((summary.after as { created: number }).created);
+    }
+  });
+
+  it("a check writes no audit record at all, and a file with errors none", async () => {
+    await check(adminA, "customers", customersFile("Первый"));
+    await expect(commit(adminA, "customers", file("customers", [["Первый", "", "abc", "", ""]]))).rejects.toMatchObject(
+      {
+        code: "import_has_errors",
+      },
+    );
+    expect(await db.auditLog.count({ where: { organizationId: adminA.organizationId } })).toBe(0);
+  });
+
+  it("rolls back rows AND their audit records when the per-record audit insert fails, or when the summary fails, or at COMMIT", async () => {
+    await customer(adminA, "Первый");
+    const bytes = file("locations", [
+      ["Первый", "Склад 1", ADDRESS, "", "", ""],
+      ["Первый", "Склад 2", ADDRESS, "", "", ""],
+    ]);
+    for (const trigger of [
+      () => installFailureTrigger("audit-insert", "asset", "import_create"), // the batch fails
+      () => installFailureTrigger("audit-insert", "asset", "import"), // the summary fails after the batch
+      () => installFailureTrigger("commit", "location"), // everything was written, COMMIT fails
+    ]) {
+      await trigger();
+      expect(await code(commit(adminA, "locations", bytes))).not.toBe("ok");
+      await dropFailureTriggers();
+      expect(await db.location.count({ where: { organizationId: adminA.organizationId } })).toBe(0);
+      expect(await db.auditLog.count({ where: { organizationId: adminA.organizationId } })).toBe(0);
+    }
+    await expect(commit(adminA, "locations", bytes)).resolves.toMatchObject({ created: 2 });
+    expect(await perRecord(adminA)).toHaveLength(2);
+  });
+
+  it("the other organization gets no audit record, and no record names its rows", async () => {
+    const other = await customer(adminB, "Первый");
+    await commit(adminA, "customers", customersFile("Первый", "Второй"));
+    expect(await db.auditLog.count({ where: { organizationId: adminB.organizationId } })).toBe(0);
+    const records = await perRecord(adminA);
+    expect(records.map((r) => r.entityId)).not.toContain(other.id);
+    expect(records.every((r) => r.organizationId === adminA.organizationId)).toBe(true);
+  });
+
+  it("the demo ban is unchanged: a commit writes nothing, not even audit records; a check writes none", async () => {
+    vi.stubEnv("DEMO_MODE", "true");
+    await check(adminA, "customers", customersFile("Первый"));
+    await expect(commit(adminA, "customers", customersFile("Первый"))).rejects.toMatchObject({
+      code: "demo_restricted",
+    });
+    expect(await db.auditLog.count()).toBe(0);
+    expect(await customerCount(adminA)).toBe(0);
   });
 });
 

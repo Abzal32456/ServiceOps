@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { record } from "@/modules/audit";
+import { record, recordMany, type AuditEntryInput, type AuditSnapshot } from "@/modules/audit";
 import { assetUpdateInput } from "@/modules/assets";
 import { customerInput } from "@/modules/customers";
 import { locationUpdateInput } from "@/modules/locations";
@@ -308,6 +308,73 @@ async function plan(
   return { errors, skipped, planned };
 }
 
+const isoDay = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
+
+/**
+ * Writes the planned rows in one statement per table and returns the audit entries for them: `import_create` with the fields of
+ * an ordinary creation (an asset's are the ones `createAsset` records; the QR token is not among them) and the `importId`.
+ */
+async function insertPlanned(
+  tx: Prisma.TransactionClient,
+  kind: ImportKind,
+  planned: Planned[],
+  importId: string,
+): Promise<AuditEntryInput[]> {
+  const data = planned.map((p) => p.data);
+  const entry = (
+    entityType: AuditEntryInput["entityType"],
+    entityId: string,
+    after: AuditSnapshot,
+  ): AuditEntryInput => ({
+    entityType,
+    entityId,
+    action: "import_create",
+    before: null,
+    after: { ...after, importId },
+  });
+  if (kind === "customers") {
+    const rows = await tx.customer.createManyAndReturn({ data: data as Prisma.CustomerCreateManyInput[] });
+    return rows.map((r) =>
+      entry("customer", r.id, {
+        name: r.name,
+        contactName: r.contactName,
+        phone: r.phone,
+        email: r.email,
+        notes: r.notes,
+        archivedAt: null,
+      }),
+    );
+  }
+  if (kind === "locations") {
+    const rows = await tx.location.createManyAndReturn({ data: data as Prisma.LocationCreateManyInput[] });
+    return rows.map((r) =>
+      entry("location", r.id, {
+        customerId: r.customerId,
+        name: r.name,
+        address: r.address,
+        contactName: r.contactName,
+        phone: r.phone,
+        accessNotes: r.accessNotes,
+        archivedAt: null,
+      }),
+    );
+  }
+  const rows = await tx.asset.createManyAndReturn({ data: data as Prisma.AssetCreateManyInput[] });
+  return rows.map((r) =>
+    entry("asset", r.id, {
+      name: r.name,
+      category: r.category,
+      manufacturer: r.manufacturer,
+      model: r.model,
+      serialNumber: r.serialNumber,
+      installedAt: isoDay(r.installedAt),
+      notes: r.notes,
+      locationId: r.locationId,
+      archivedAt: null,
+    }),
+  );
+}
+
 function summarize(kind: ImportKind, table: Table, result: Plan, committed: boolean): ImportResult {
   const errors = [...result.errors].sort((a, b) => a.row - b.row);
   return {
@@ -373,17 +440,22 @@ export async function importCsv(
       if (result.errors.length > 0) throw new AppError(422, "import_has_errors");
       if (result.planned.length === 0) throw new AppError(422, "import_nothing_to_create");
 
-      const data = result.planned.map((p) => p.data);
-      if (kind === "customers") await tx.customer.createMany({ data: data as Prisma.CustomerCreateManyInput[] });
-      else if (kind === "locations") await tx.location.createMany({ data: data as Prisma.LocationCreateManyInput[] });
-      else await tx.asset.createMany({ data: data as Prisma.AssetCreateManyInput[] });
-
+      // One import, one id: every audit record of it (one per created row, plus the summary) carries it.
+      const importId = randomUUID();
+      const entries = await insertPlanned(tx, kind, result.planned, importId);
+      await recordMany(tx, ctx, entries);
       await record(tx, ctx, {
         entityType: "import",
-        entityId: randomUUID(),
+        entityId: importId,
         action: "import",
         before: null,
-        after: { kind, rows: table.rows.length, created: result.planned.length, skipped: result.skipped.length },
+        after: {
+          importId,
+          kind,
+          rows: table.rows.length,
+          created: result.planned.length,
+          skipped: result.skipped.length,
+        },
       });
       return summarize(kind, table, result, true);
     },
