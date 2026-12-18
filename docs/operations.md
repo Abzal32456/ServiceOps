@@ -167,8 +167,9 @@ It does not change any data. Hand the directory over through a channel you trust
 
 An admin or a dispatcher imports from CSV on the page **Import** (`/import`): pick what to load, download the template (the title row and two example rows), fill it in Excel, save it as CSV
 (Excel: "Save as → CSV UTF-8", the older plain "CSV" in Windows-1251 also works), pick the file and press "Check file". The check writes **nothing**: it shows how many rows will be created and how many are skipped as
-duplicates, and a table of errors by row, field and reason. Only when there are no errors does the page offer "Load", and a load is **all or nothing**: one transaction, and one audit record
-(`entity_type = import`: kind, rows, created, skipped; no names or other content).
+duplicates, and a table of errors by row, field and reason. Only when there are no errors does the page offer "Load", and a load is **all or nothing**: one transaction, and the audit records of the import are written in it: **one per created row** (`action = import_create`, `entity_type` customer, location or asset, `before` null, `after` with the fields of an ordinary creation and
+the `importId`; skipped duplicates have none) and **one summary record** (`entity_type = import`, `entity_id` = the `importId`: kind, rows, created, skipped; no names or other content). The rows of one import:
+`SELECT entity_type, entity_id FROM audit_log WHERE after->>'importId' = '<id>'` ([ADR 0010](decisions/0010-csv-import-and-its-audit.md)).
 
 | What | Rule |
 | --- | --- |
@@ -181,7 +182,7 @@ duplicates, and a table of errors by row, field and reason. Only when there are 
 | Demo | in `DEMO_MODE` and in demo organizations the check works and the load is refused (`403 demo_restricted`) |
 
 A value that starts with an apostrophe in front of `=`, `+`, `-` or `@` (what the export writes so that a spreadsheet does not run it as a formula) is read back without the apostrophe.
-Assets loaded this way get their QR tokens like any other, and there is no audit record per asset, only the one for the whole import. If a load goes wrong halfway the database rolls the whole thing back; nothing is left to clean up.
+Assets loaded this way get their QR tokens like any other (the token is never written to the audit log). If a load goes wrong halfway the database rolls the whole thing back; nothing is left to clean up.
 Undoing a finished import is not built: the rows are ordinary customers, locations and assets, which are archived one by one in the app (hypothesis: that is enough; verify via interviews).
 
 ## Leads: requests for the pilot

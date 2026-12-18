@@ -1,6 +1,6 @@
 # Progress
 
-Updated: 2026-12-17 (Phase 1 final stage, v1.0.0)
+Updated: 2026-12-18 (v1.0.1)
 
 ## Slice plan (revised after approval)
 
@@ -1134,7 +1134,7 @@ Closes the list and freezes the version. After this the code changes only for bu
 
 ### Gaps and technical debt
 
-- **Imported assets have no audit record each,** only the one for the whole import (CLAUDE.md rule 3 asks for one per asset change; the stage text asked for one per import, with numbers and no content). Customers and locations were never audited.
+- ~~Imported assets have no audit record each.~~ Closed in 1.0.1 (see below): every created row has its own `import_create` record.
 - **The print head and page numbers need CSS margin boxes** (Chrome, Edge); Firefox and Safari print the content without them. Not checked in other browsers or on a phone's print dialog.
 - **The import counts rows by the file's records, not lines;** a cell with a line break is one row. Rows are matched by exact normalized name: "ООО Ромашка" and "Ромашка ООО" are different customers.
 - **The 20-a-day limit counts audit records** of committed imports (a record disappears with a rollback, so a failed import does not use a slot); a check does not count and is not limited except by the size and row limits.
@@ -1163,3 +1163,31 @@ A reference list, not a to-do list: nothing here is started, and every item says
 9. **Limits** (photo quota, 50 users, import sizes, request rates) tuned to real use. Блокируется: нет клиента с реальными данными (сколько фото, людей и записей на самом деле).
 10. **CAPTCHA on the landing form.** Блокируется: нет данных рынка (сколько спама придёт, пока форма видна только по ссылкам с метками; сейчас хватает лимита заявок).
 11. **Kazakh language** (UI and report). Блокируется: нет данных рынка (просят ли целевые компании интерфейс на казахском).
+
+## v1.0.1 (2026-12-18): the import audits every created row
+
+### CI of the commit behind the `v1.0.0` tag
+
+Checked on GitHub (the Actions page and the tag page): the tag `v1.0.0` points to `7c96780`, and **CI run #20 on `7c96780` passed (5 min 54 s)**. The commit before it, `b4b091b` (the first one of the stage's end), **failed** (#19, 49 s):
+`prettier --check` did not know the new `CHANGELOG.md` (it was written after the last local `pnpm lint`). Fixed in `7c96780` (`CHANGELOG.md` joins the hand-written documents in `.prettierignore`) before the tag was made; the live demo was redeployed on that same commit.
+Lesson kept: `pnpm lint` is run again after the last documentation edit, not before it. A push of a tag starts no CI run of its own (the workflow runs on branch pushes).
+
+### Delivered
+
+- **An audit record per created row** of an import: `entity_type` customer, location or asset (the first two are new audit entity types), `action = import_create`, `before` null, `after` = the fields of an ordinary creation plus `importId` (never the QR token; a test compares an imported asset's record with the one `createAsset` writes: same keys, same values).
+  One summary record `import` as before, now with the same `importId` (it is its `entity_id` and in `after`). Skipped duplicates and rows with errors write none. All in the import's transaction: a failure of the batch, of the summary or at COMMIT rolls back rows and records together (tested for all three).
+- **Batches:** `createManyAndReturn` per table (the ids come back) and `recordMany` (new in the audit module: one `createMany`, same validation and redaction as `record`).
+- **Measured** (test database, a laptop, two runs): 1000 customers 660-810 ms, 1000 locations 570-600 ms, 1000 assets (the widest rows, about 12 000 parameters) 720-790 ms, **each with 1000 audit records**, against a transaction timeout of 60 s and PostgreSQL's limit of 65 535 parameters per statement. A test keeps the three imports under 20 s each on any runner.
+- Docs: new [ADR 0010](decisions/0010-csv-import-and-its-audit.md) (the first import had no ADR), WALKTHROUGH section 6, operations.md, README, INTERVIEWS Г-27 (one more question: does the customer need to see who loaded which list).
+
+### Assumptions and gaps
+
+- **`importId` lives in `after` (JSON),** not in its own column: finding the rows of one import is `after->>'importId' = '<id>'`, a scan of the organization's audit rows (no index). Hypothesis: that query is rare; if it is not, it becomes a column with an index.
+- **An import of 1000 rows adds 1001 audit rows;** 20 imports a day can add 20 000. Nothing prunes the audit log (no retention rule yet: **verify via interviews** how long customers must keep history).
+- Customers and locations created **by hand** are still not audited (only imports audit them); not part of this change.
+- Records written by the 1.0.0 import (one summary record per import, nothing per row) stay as they are: they exist only on the test database and on the demo, where imports are refused, so nothing real was affected.
+
+### Numbers (v1.0.1)
+
+- 6 files changed, +402 / -14 lines of code and tests against `v1.0.0` (about 117 of code, 285 of tests; the docs of this stage are not counted).
+- Tests: 847 in 63 files (`pnpm test`: 800 in 56 files; `pnpm test:integration`: 47 in 7 files). Typecheck, lint and `next build` clean.

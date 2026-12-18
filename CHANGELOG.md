@@ -3,6 +3,13 @@
 ServiceOps, by project stage (not by semantic-version release: there was one deployable thing the whole time, the live demo).
 Dates are when the stage was done. Details, numbers and open gaps of every stage are in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+## v1.0.1 (2026-12-18): the import audits every row
+
+- **CSV import writes an audit record per created row** (customer, location, asset): `import_create`, `before` null, `after` with the fields of an ordinary creation (never the QR token) and a common `importId`;
+  plus the summary record of the import with the same `importId`. Skipped duplicates write none. Everything in the import's own transaction, inserted in batches: 1000 rows with 1000 audit records take under a second.
+  ADR 0010 describes the decision. Customers and locations get audit entity types for it.
+- CI result of the commit behind the `v1.0.0` tag recorded in PROGRESS.
+
 ## v1.0.0 (2026-12-17): Phase 1 complete
 
 Last stage of Phase 1. From here the code changes only for bugs and for what real users' data asks for.
